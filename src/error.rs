@@ -31,7 +31,7 @@ pub enum Error {
     )]
     Store(String),
     #[error("cannot use {}: {source}", path.display())]
-    KeyFile { path: PathBuf, source: io::Error },
+    File { path: PathBuf, source: io::Error },
     #[error("cannot find your home folder")]
     NoHome,
     #[error("{0}")]

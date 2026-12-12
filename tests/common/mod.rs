@@ -99,8 +99,15 @@ impl Garmin {
             .env("GARMIN_PERSONAL_API_KEY", KEY)
             .env("GARMIN_PERSONAL_API_BASE_URL", &self.base_url)
             .env("GARMIN_CLI_STATE_DIR", &self.state_dir)
+            .env("GARMIN_CLI_CONFIG_DIR", &self.state_dir)
             .env("NO_PROXY", "*");
         command
+    }
+
+    /// Where `auth login --insecure-storage` puts the key.
+    pub fn key_file(&self) -> PathBuf {
+        let host = self.base_url.rsplit('/').next().unwrap().replace(':', "-");
+        self.state_dir.join(format!("key-{host}"))
     }
 
     /// Always verbose, so that every test also checks the log for secrets.
