@@ -204,21 +204,12 @@ fn a_main_sport_and_search_take_one_request() {
 
 #[test]
 fn a_sport_below_a_main_one_uses_the_other_parameter_on_every_page() {
-    let garmin = Garmin::new(
-        "activities-subtype",
-        vec![
-            token("a", 86400),
-            reply(400, "{}"),
-            reply(200, page(0, 99)),
-            reply(200, page(99, 1)),
-        ],
-    );
+    let garmin = garmin("activities-subtype", &[&page(0, 99), &page(99, 1)]);
     let args = ["--sport", "trail_running", "--limit", "150"];
     assert_eq!(list(&garmin, &args).lines().count(), 100);
     assert_eq!(
         queries(&garmin),
         [
-            "start=0&limit=99&activityType=trail_running",
             "start=0&limit=99&activitySubType=trail_running",
             "start=99&limit=51&activitySubType=trail_running"
         ]
@@ -226,18 +217,17 @@ fn a_sport_below_a_main_one_uses_the_other_parameter_on_every_page() {
 }
 
 #[test]
-fn only_a_request_with_a_sport_is_tried_again_and_only_once() {
-    let bad = || reply(400, "{}");
-    for (name, args, requests, message) in [
-        ("sport", &["--sport", "runing"][..], 3, "sport `runing`"),
-        ("plain", &[], 2, "HTTP 400"),
+fn a_rejected_sport_is_explained() {
+    for (name, args, message) in [
+        ("sport", &["--sport", "runing"][..], "sport `runing`"),
+        ("plain", &[], "HTTP 400"),
     ] {
-        let replies = vec![token("a", 86400), bad(), bad(), bad()];
+        let replies = vec![token("a", 86400), reply(400, "{}")];
         let garmin = Garmin::new(&format!("activities-400-{name}"), replies);
         let out = garmin.run(&[&["activities", "list"], args].concat());
         assert_eq!(out.status.code(), Some(1));
         assert!(stderr(&out).contains(message), "{}", stderr(&out));
-        assert_eq!(garmin.count(), requests);
+        assert_eq!(garmin.count(), 2);
     }
 }
 

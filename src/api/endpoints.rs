@@ -11,6 +11,26 @@ use super::{
 /// The documented default, and the largest size known to work.
 const ACTIVITIES_PER_PAGE: usize = 99;
 
+/// Garmin's activity types without a parent, on 2026-12-12. The other 139 are below one of these.
+const MAIN_SPORTS: [&str; 16] = [
+    "cycling",
+    "diving",
+    "fitness_equipment",
+    "hiking",
+    "multi_sport",
+    "other",
+    "para_sports",
+    "racket_sports",
+    "running",
+    "safety",
+    "steps",
+    "swimming",
+    "team_sports",
+    "walking",
+    "water_sports",
+    "winter_sports",
+];
+
 #[derive(Default)]
 pub struct ActivityFilter<'a> {
     /// First and last day, both included.
@@ -25,7 +45,6 @@ impl Client {
     /// Newest first. Sends one request per 99 activities.
     pub fn activities(&self, filter: &ActivityFilter) -> Result<Vec<Activity>, Error> {
         let limit = filter.limit.unwrap_or(usize::MAX);
-        let mut sport_parameter = "activityType";
         let mut activities = Vec::new();
         loop {
             let size = ACTIVITIES_PER_PAGE.min(limit - activities.len());
@@ -38,7 +57,13 @@ impl Client {
                 query.push(("endDate".to_owned(), to.to_string()));
             }
             if let Some(sport) = filter.sport {
-                query.push((sport_parameter.to_owned(), sport.to_owned()));
+                // Garmin answers 400 if a sport is in the wrong parameter.
+                let parameter = if MAIN_SPORTS.contains(&sport) {
+                    "activityType"
+                } else {
+                    "activitySubType"
+                };
+                query.push((parameter.to_owned(), sport.to_owned()));
             }
             if let Some(text) = filter.search {
                 query.push(("search".to_owned(), text.to_owned()));
@@ -47,14 +72,6 @@ impl Client {
             let page: Result<Option<Vec<Activity>>, Error> = self.get_json(path, &query);
             let mut page = match (page, filter.sport) {
                 (Err(Error::Status { status: 400, .. }), Some(sport)) if activities.is_empty() => {
-                    // Garmin has one parameter for main sports and one for the sports below them.
-                    // It answers 400 if a sport is in the wrong one.
-                    // shortcut: sports below a main one cost an extra request. Avoid it with a
-                    // list of main sports, once we have Garmin's.
-                    if sport_parameter == "activityType" {
-                        sport_parameter = "activitySubType";
-                        continue;
-                    }
                     return Err(Error::Sport(sport.to_owned()));
                 }
                 (page, _) => page?.unwrap_or_default(),
