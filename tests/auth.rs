@@ -35,7 +35,7 @@ fn stdout(out: &Output) -> String {
 #[test]
 fn a_saved_key_works_until_logout() {
     let garmin = Garmin::new("login", vec![token("a", 86400), reply(200, "ok")]);
-    let key_file = garmin.state_dir.join("key");
+    let key_file = garmin.key_file();
 
     let out = login(&garmin, &format!("\u{feff}{KEY}\r\n"));
     assert!(out.status.success(), "{}", stderr(&out));
@@ -67,7 +67,7 @@ fn a_rejected_key_does_not_replace_a_good_one() {
     let garmin = Garmin::new("login-rejected", vec![token("a", 86400), reply(401, "")]);
     assert!(login(&garmin, KEY).status.success());
     assert_eq!(login(&garmin, "seeded-typo").status.code(), Some(4));
-    let saved = fs::read_to_string(garmin.state_dir.join("key")).unwrap();
+    let saved = fs::read_to_string(garmin.key_file()).unwrap();
     assert_eq!(saved, KEY);
 }
 
@@ -141,7 +141,7 @@ fn credential_store_round_trip() {
     let args = ["auth", "login", "--with-key"];
     let out = garmin.finish(&mut command(&garmin, &args), KEY);
     assert!(out.status.success(), "{}", stderr(&out));
-    let key_file = garmin.state_dir.join("key");
+    let key_file = garmin.key_file();
     assert!(!key_file.exists());
     assert_eq!(run(&garmin, &["api", "a"]).stdout, b"ok");
 
@@ -157,4 +157,19 @@ fn credential_store_round_trip() {
     let out = run(&garmin, &["auth", "status"]);
     assert_eq!(out.status.code(), Some(4), "{}", stderr(&out));
     assert_eq!(garmin.request_lines()[2..], [TOKEN_LINE, TOKEN_LINE]);
+}
+
+#[test]
+fn a_key_file_is_only_used_for_its_own_host() {
+    let first = Garmin::new("auth-host-a", vec![token("a", 86400)]);
+    let out = login(&first, KEY);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(first.key_file().exists());
+
+    let second = Garmin::new("auth-host-b", vec![token("b", 86400)]);
+    let mut command = command(&second, &["activities", "list"]);
+    command.env("GARMIN_CLI_STATE_DIR", &first.state_dir);
+    let out = second.finish(&mut command, "");
+    assert_eq!(out.status.code(), Some(4), "{}", stderr(&out));
+    assert_eq!(second.count(), 0);
 }

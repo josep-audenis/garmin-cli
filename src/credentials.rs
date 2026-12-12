@@ -118,17 +118,23 @@ fn delete_from_store(context: &Context) -> Result<bool, Error> {
 
 /// One entry per host, so that tests never touch the user's real key.
 fn entry(context: &Context) -> Result<Entry, Error> {
-    let host = context.base_url.trim_end_matches('/');
-    let host = host.rsplit('/').next().unwrap_or(host);
-    Entry::new("garmin", host).map_err(|e| store_error(&e))
+    Entry::new("garmin", host(context)).map_err(|e| store_error(&e))
 }
 
+/// One file per host, so that a key is never sent to another one.
 fn file(context: &Context) -> PathBuf {
-    context.state_dir.join("key")
+    // Windows does not allow the colon before a port in a file name.
+    let host = host(context).replace(':', "-");
+    context.state_dir.join(format!("key-{host}"))
+}
+
+fn host(context: &Context) -> &str {
+    let url = context.base_url.trim_end_matches('/');
+    url.rsplit('/').next().unwrap_or(url)
 }
 
 fn file_error(context: &Context, source: io::Error) -> Error {
-    Error::KeyFile {
+    Error::File {
         path: file(context),
         source,
     }
