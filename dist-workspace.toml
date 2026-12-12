@@ -19,8 +19,8 @@ install-updater = false
 # would pass the same check.
 github-attestations = true
 github-attestations-phase = "host"
-# Build everything on pull requests, without publishing.
-pr-run-mode = "upload"
+# Only check the setup on pull requests. Use "upload" to build everything without publishing.
+pr-run-mode = "plan"
 cache-builds = false
 
 # Exact commits, because the workflow can write to the repository.
