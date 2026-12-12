@@ -1,25 +1,121 @@
 # garmin
 
-An unofficial command-line tool for your own Garmin Connect data, built on Garmin's official Personal API. Not affiliated with Garmin.
+Your Garmin Connect data in the terminal. Unofficial, not affiliated with Garmin.
 
-**Early development: there is nothing to install yet.** The first release will cover signing in, activities, sleep, HRV and daily health.
+```
+$ garmin activities list --last 7d
+ID           START             SPORT       KM     TIME  AVG HR  LOAD  NAME
+10000000002  2026-03-14 08:05  running  12.40  1:08:12     148   131  Long run
+10000000001  2026-03-12 18:30  cycling  31.07  1:15:40     129    74  Evening ride
 
-## What to expect
+$ garmin health sleep --last 2d
+DATE        SCORE  FROM   TO       SLEEP     DEEP    LIGHT      REM    AWAKE
+2026-03-13     84  23:10  07:20  7:58:00  1:30:00  4:28:00  2:00:00  0:12:00
+2026-03-14     79  23:42  07:05  7:05:00  1:12:00  4:15:00  1:38:00  0:18:00
+```
 
-- One native binary for Linux, macOS and Windows.
-- Your own API key, kept on your machine. No Garmin password, no server, no telemetry.
-- Read-only: it cannot change your Garmin account.
+- One program for Linux, macOS and Windows, with nothing else to install.
+- It uses Garmin's official Personal API with your own key. It never asks for your Garmin password.
+- Your data goes from Garmin to your computer and nowhere else. There is no server and no telemetry.
+- It only reads. It cannot change anything in your Garmin account.
 - Tables for people; JSON and CSV for scripts.
 
-Garmin's Personal API does not include training readiness, training status or race predictions, so this tool cannot show them.
+## Install
 
-## Not the `garmin-cli` crate
+**Linux and macOS**
 
-`cargo install garmin-cli` installs [a different project](https://github.com/vicentereig/garmin-cli). It also provides a command called `garmin`, so the two will conflict if you install both.
+```
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/josep-audenis/garmin-cli/releases/latest/download/garmin-installer.sh | sh
+```
+
+**Windows**, in PowerShell
+
+```
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/josep-audenis/garmin-cli/releases/latest/download/garmin-installer.ps1 | iex"
+```
+
+**With Rust** 1.89 or later and a C compiler
+
+```
+cargo install garmin
+```
+
+The first two put `garmin` in `~/.cargo/bin` and add that folder to your path, even if you do not have Rust. Open a new terminal afterwards.
+
+You can also download an archive from the [releases page](https://github.com/josep-audenis/garmin-cli/releases). The programs are not signed, so macOS and Windows may warn you about a file that you downloaded with a browser. [SECURITY.md](SECURITY.md#checking-a-download) shows how to check that a download was built from this repository.
+
+> **Not the `garmin-cli` crate.** `cargo install garmin-cli` installs [a different project](https://github.com/vicentereig/garmin-cli). It also provides a command called `garmin`, so the two conflict if you install both.
+
+## Log in
+
+1. Create a Personal API key on [Garmin's key page](https://connect.garmin.com/app/settings/personalApiToken). Garmin shows it only once, and it expires after the time you choose there.
+2. Run `garmin auth login` and paste the key.
+
+The key is saved in your system's credential store: macOS Keychain, Windows Credential Manager or the Secret Service on Linux. Keep it to yourself: Garmin's terms allow only its owner to use it.
+
+On a computer without a credential store, such as many Linux servers, set `GARMIN_PERSONAL_API_KEY`, or save the key in a plain file that only you can read with `garmin auth login --insecure-storage`.
+
+`garmin auth status` shows where the key is. `garmin auth logout` deletes it from your computer.
+
+## Use
+
+```
+garmin activities list                      # the latest 20
+garmin activities list --last 30d --sport running
+garmin activities list --from 2026-01-01 --to 2026-03-31 --csv > winter.csv
+garmin activities get 10000000002
+
+garmin health summary                       # the last 7 days
+garmin health sleep --last 90d
+garmin health resting-hr --last 1y
+garmin health hrv | stress | body-battery | steps
+
+garmin config set units imperial
+```
+
+Dates are a period that ends today, such as `--last 7d`, `12w`, `6m` or `1y`, or `--from` and `--to`. Add `--help` to any command to see its options.
+
+`garmin api` sends a request to any address of the Personal API and prints the answer as Garmin sent it:
+
+```
+garmin api userprofile-service/userprofile/settings
+```
+
+### In scripts
+
+`--json` and `--csv` print every field. Names include the unit, such as `distance_m`, values are always metric, and a missing value is `null` in JSON and empty in CSV.
+
+```
+garmin activities list --last 30d --json | jq 'map(.distance_m // 0) | add / 1000'
+```
+
+When the output is piped, the default is tab-separated columns without a header. Those columns may change between versions, so use JSON or CSV in scripts.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success, even if there is no data |
+| 1 | Something else went wrong |
+| 2 | Wrong usage |
+| 4 | No key, or Garmin rejected it |
+| 5 | Garmin is limiting requests |
+
+## Request limits
+
+Garmin limits how many requests you can send, but does not say how many. Some users report about 50 in a day, and blocks that last for days.
+
+So this tool sends as few as it can. A year of resting heart rate is one request, and 90 days of sleep is three. If Garmin blocks you, it stops and tells you when to try again. `--verbose` shows each request.
+
+## What it cannot show
+
+Garmin's Personal API does not include training readiness, training status, race predictions or the timeline of sleep stages, so this tool cannot show them.
+
+The China region can be selected with `garmin config set region china`, but nobody has tested it yet. If you have an account there, please [say how it goes](https://github.com/josep-audenis/garmin-cli/issues).
+
+The numbers come from Garmin. They are not medical advice.
 
 ## Development
 
-You need Rust 1.89 or later.
+You need Rust 1.89 or later and a C compiler.
 
 ```
 cargo test
@@ -27,7 +123,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-Open an issue before making larger changes.
+The tests never contact Garmin and need no key. Open an issue before making larger changes, and never put real keys or health data in an issue or a pull request.
 
 ## License
 
