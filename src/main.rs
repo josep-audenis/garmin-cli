@@ -36,6 +36,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
     match &cli.command {
         Command::Auth(command) => commands::auth::run(&context, command),
         Command::Activities(command) => commands::activities::run(&context.connect()?, command),
+        Command::Health(command) => commands::health::run(&context.connect()?, command),
         Command::Api(args) => commands::api::run(&context.connect()?, args),
     }
 }

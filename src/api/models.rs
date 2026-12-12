@@ -1,6 +1,7 @@
 //! What Garmin sends. Only the fields we use, and all of them optional.
 
 use serde::Deserialize;
+use serde_json::Number;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -90,15 +91,163 @@ pub struct ActivityType {
     pub type_key: Option<String>,
 }
 
+/// One day. Numbers stay as Garmin sends them, whole or not.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DailySummary {
+    pub calendar_date: Option<String>,
+    pub movement: Option<Movement>,
+    pub calories: Option<Calories>,
+    pub heart_rate: Option<HeartRate>,
+    pub intensity_minutes: Option<IntensityMinutes>,
+    pub stress: Option<Stress>,
+    pub body_battery: Option<BodyBattery>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Movement {
+    pub steps: Option<MovementValue>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MovementValue {
+    pub goal: Option<Number>,
+    pub value: Option<Number>,
+    pub distance_in_meters: Option<f64>,
+}
+
+/// Kilocalories.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Calories {
+    pub burned_active: Option<Number>,
+    pub burned_total: Option<Number>,
+}
+
+/// Beats per minute.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HeartRate {
+    pub min_value: Option<Number>,
+    pub max_value: Option<Number>,
+    pub resting_value: Option<Number>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct IntensityMinutes {
+    pub moderate: Option<Number>,
+    pub vigorous: Option<Number>,
+}
+
+/// Levels from 0 to 100.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Stress {
+    pub avg_level: Option<Number>,
+    pub max_level: Option<Number>,
+    pub rest_duration_in_millis: Option<f64>,
+    pub low_stress_duration_in_millis: Option<f64>,
+    pub medium_stress_duration_in_millis: Option<f64>,
+    pub high_stress_duration_in_millis: Option<f64>,
+}
+
+/// Levels from 5 to 100.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BodyBattery {
+    pub min_value: Option<Number>,
+    pub max_value: Option<Number>,
+    pub charged_value: Option<Number>,
+    pub drained_value: Option<Number>,
+}
+
+/// One night, under the date it ended.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sleep {
+    pub calendar_date: Option<String>,
+    /// Milliseconds since 1970, as are the other times. The specification says text, but it is
+    /// wrong. Local times are shifted by the offset.
+    #[serde(rename = "sleepStartTimestampLocal")]
+    pub start_local: Option<i64>,
+    #[serde(rename = "sleepStartTimestampGMT")]
+    pub start_gmt: Option<i64>,
+    #[serde(rename = "sleepEndTimestampLocal")]
+    pub end_local: Option<i64>,
+    #[serde(rename = "sleepEndTimestampGMT")]
+    pub end_gmt: Option<i64>,
+    pub sleep_scores: Option<SleepScores>,
+    /// Without naps.
+    pub sleep_time_seconds: Option<f64>,
+    pub deep_sleep_seconds: Option<f64>,
+    pub light_sleep_seconds: Option<f64>,
+    pub rem_sleep_seconds: Option<f64>,
+    pub awake_sleep_seconds: Option<f64>,
+    pub nap_time_seconds: Option<f64>,
+    pub avg_heart_rate: Option<f64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SleepScores {
+    pub overall: Option<SleepScore>,
+}
+
+/// From 0 to 100.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SleepScore {
+    pub value: Option<Number>,
+}
+
+/// One night. Garmin's specification gives no unit; HRV is in milliseconds.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Hrv {
+    pub calendar_date: Option<String>,
+    pub last_night_avg: Option<Number>,
+    #[serde(rename = "lastNight5MinHigh")]
+    pub last_night_5_min_high: Option<Number>,
+    pub weekly_avg: Option<Number>,
+    pub baseline: Option<HrvBaseline>,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HrvBaseline {
+    pub balanced_low: Option<Number>,
+    pub balanced_upper: Option<Number>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_field_is_optional() {
-        serde_json::from_str::<Activity>("{}").unwrap();
-        serde_json::from_str::<ActivityDetail>("{}").unwrap();
-        serde_json::from_str::<ActivitySummary>("{}").unwrap();
-        serde_json::from_str::<ActivityType>("{}").unwrap();
+        fn parse<T: serde::de::DeserializeOwned>() {
+            serde_json::from_str::<T>("{}").unwrap();
+        }
+        parse::<Activity>();
+        parse::<ActivityDetail>();
+        parse::<ActivitySummary>();
+        parse::<ActivityType>();
+        parse::<DailySummary>();
+        parse::<Movement>();
+        parse::<MovementValue>();
+        parse::<Calories>();
+        parse::<HeartRate>();
+        parse::<IntensityMinutes>();
+        parse::<Stress>();
+        parse::<BodyBattery>();
+        parse::<Sleep>();
+        parse::<SleepScores>();
+        parse::<SleepScore>();
+        parse::<Hrv>();
+        parse::<HrvBaseline>();
     }
 }

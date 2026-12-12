@@ -1,0 +1,239 @@
+//! All values are invented.
+
+// clippy.toml only exempts #[test] functions, not helpers.
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use common::{Garmin, reply, stderr, token};
+
+/// Newest first, to check that the output is sorted. The second day has no data.
+const DAYS: &str = r#"{"data": [
+  {
+    "calendarDate": "2026-02-02", "source": "garmin",
+    "movement": {"steps": {"goal": 10000, "value": 12345, "distanceInMeters": 9876.5}, "pushes": null},
+    "calories": {"burnedResting": 1600, "burnedActive": 700, "burnedTotal": 2300},
+    "heartRate": {"minValue": 44, "maxValue": 171, "restingValue": 48},
+    "intensityMinutes": {"goal": 150, "moderate": 20, "vigorous": 35},
+    "stress": {
+      "avgLevel": 27, "maxLevel": 93, "restDurationInMillis": 27000000,
+      "lowStressDurationInMillis": 12600000, "mediumStressDurationInMillis": 3660000,
+      "highStressDurationInMillis": 60000
+    },
+    "bodyBattery": {"minValue": 21, "maxValue": 88, "chargedValue": 67, "drainedValue": 60}
+  },
+  {"calendarDate": "2026-02-01", "stress": null, "heartRate": {}}
+]}"#;
+
+/// Garmin sends these times as milliseconds, although its specification says text.
+const NIGHTS: &str = r#"[{
+  "calendarDate": "2026-02-02",
+  "sleepStartTimestampLocal": 1769987400000, "sleepStartTimestampGMT": 1769983800000,
+  "sleepEndTimestampLocal": 1770016800000, "sleepEndTimestampGMT": 1770013200000,
+  "sleepScores": {"overall": {"value": 82, "qualifierKey": "GOOD"}, "stress": {"qualifierKey": "FAIR"}},
+  "sleepTimeSeconds": 28800, "deepSleepSeconds": 5400, "lightSleepSeconds": 16200,
+  "remSleepSeconds": 7200, "awakeSleepSeconds": 600, "napTimeSeconds": 0, "avgHeartRate": 49.5
+}]"#;
+
+const HRV: &str = r#"{"userProfilePk": 1, "hrvSummaries": [{
+  "calendarDate": "2026-02-02", "weeklyAvg": 61, "lastNightAvg": 64, "lastNight5MinHigh": 92,
+  "baseline": {"lowUpper": 50, "balancedLow": 54, "balancedUpper": 72}, "status": "BALANCED"
+}]}"#;
+
+fn garmin(test: &str, bodies: &[&str]) -> Garmin {
+    let mut replies = vec![token("a", 86400)];
+    replies.extend(bodies.iter().map(|body| reply(200, *body)));
+    Garmin::new(test, replies)
+}
+
+fn health(garmin: &Garmin, args: &[&str]) -> String {
+    let out = garmin.run(&[&["health"], args].concat());
+    assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+const FEBRUARY: [&str; 4] = ["--from", "2026-02-01", "--to", "2026-02-02"];
+
+#[test]
+fn csv_is_a_stable_contract() {
+    for (command, body, expected) in [
+        (
+            "summary",
+            DAYS,
+            "date,steps,distance_m,calories_kcal,active_calories_kcal,moderate_intensity_min,vigorous_intensity_min,resting_hr_bpm,avg_stress,body_battery_high,body_battery_low\n\
+             2026-02-01,,,,,,,,,,\n\
+             2026-02-02,12345,9876.5,2300,700,20,35,48,27,88,21\n",
+        ),
+        (
+            "steps",
+            DAYS,
+            "date,steps,steps_goal,distance_m\n2026-02-01,,,\n2026-02-02,12345,10000,9876.5\n",
+        ),
+        (
+            "resting-hr",
+            DAYS,
+            "date,resting_hr_bpm,min_hr_bpm,max_hr_bpm\n2026-02-01,,,\n2026-02-02,48,44,171\n",
+        ),
+        (
+            "stress",
+            DAYS,
+            "date,avg_stress,max_stress,rest_s,low_stress_s,medium_stress_s,high_stress_s\n\
+             2026-02-01,,,,,,\n\
+             2026-02-02,27,93,27000.0,12600.0,3660.0,60.0\n",
+        ),
+        (
+            "body-battery",
+            DAYS,
+            "date,body_battery_high,body_battery_low,body_battery_charged,body_battery_drained\n\
+             2026-02-01,,,,\n\
+             2026-02-02,88,21,67,60\n",
+        ),
+        (
+            "sleep",
+            NIGHTS,
+            "date,sleep_score,start_time,end_time,sleep_s,deep_s,light_s,rem_s,awake_s,nap_s,avg_hr_bpm\n\
+             2026-02-02,82,2026-02-01T23:10:00+01:00,2026-02-02T07:20:00+01:00,28800.0,5400.0,16200.0,7200.0,600.0,0.0,49.5\n",
+        ),
+        (
+            "hrv",
+            HRV,
+            "date,last_night_avg_ms,last_night_5min_high_ms,weekly_avg_ms,baseline_low_ms,baseline_high_ms,status\n\
+             2026-02-02,64,92,61,54,72,BALANCED\n",
+        ),
+    ] {
+        let garmin = garmin(&format!("health-csv-{command}"), &[body]);
+        let args = [&[command, "--csv"][..], &FEBRUARY].concat();
+        assert_eq!(health(&garmin, &args), expected, "{command}");
+        assert_eq!(garmin.count(), 2, "{command}");
+    }
+}
+
+#[test]
+fn plain_columns() {
+    for (command, body, expected) in [
+        (
+            "summary",
+            DAYS,
+            "2026-02-02\t12345\t9.88\t2300\t48\t27\t88\t21",
+        ),
+        ("steps", DAYS, "2026-02-02\t12345\t10000\t9.88"),
+        ("resting-hr", DAYS, "2026-02-02\t48\t44\t171"),
+        (
+            "stress",
+            DAYS,
+            "2026-02-02\t27\t93\t7:30:00\t3:30:00\t1:01:00\t0:01:00",
+        ),
+        ("body-battery", DAYS, "2026-02-02\t88\t21\t67\t60"),
+        (
+            "sleep",
+            NIGHTS,
+            "2026-02-02\t82\t23:10\t07:20\t8:00:00\t1:30:00\t4:30:00\t2:00:00\t0:10:00",
+        ),
+        ("hrv", HRV, "2026-02-02\t64\t61\t54\t72\tBALANCED"),
+    ] {
+        let garmin = garmin(&format!("health-plain-{command}"), &[body]);
+        let out = health(&garmin, &[&[command][..], &FEBRUARY].concat());
+        assert_eq!(out.lines().last(), Some(expected), "{command}");
+    }
+}
+
+#[test]
+fn missing_values_are_null_in_json() {
+    let garmin = garmin("health-json", &[DAYS]);
+    let out = health(
+        &garmin,
+        &[&["resting-hr", "--json"][..], &FEBRUARY].concat(),
+    );
+    let days: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(days[0]["date"], "2026-02-01");
+    assert!(days[0]["resting_hr_bpm"].is_null());
+    assert_eq!(days[1]["resting_hr_bpm"], 48);
+}
+
+#[test]
+fn long_ranges_use_the_fewest_requests() {
+    let year = ["--from", "2025-01-01", "--to", "2025-12-31"];
+    let one = garmin("health-year", &[DAYS]);
+    health(&one, &[&["resting-hr"][..], &year].concat());
+    assert_eq!(
+        one.request_lines()[1..],
+        [
+            "GET /usersummary-service/v2/dailysummaries?startDate=2025-01-01&endDate=2025-12-31 HTTP/1.1"
+        ]
+    );
+
+    let three = garmin("health-sleep", &["[]", NIGHTS, "[]"]);
+    let quarter = ["sleep", "--from", "2026-01-01", "--to", "2026-03-31"];
+    assert_eq!(health(&three, &quarter).lines().count(), 1);
+    let path = "GET /sleep-service/sleep/dailySleepSummariesByDate";
+    assert_eq!(
+        three.request_lines()[1..],
+        [
+            format!("{path}?startDate=2026-01-01&endDate=2026-01-31 HTTP/1.1"),
+            format!("{path}?startDate=2026-02-01&endDate=2026-03-03 HTTP/1.1"),
+            format!("{path}?startDate=2026-03-04&endDate=2026-03-31 HTTP/1.1"),
+        ]
+    );
+
+    let hrv = garmin("health-hrv", &[HRV, HRV, HRV]);
+    health(&hrv, &[&["hrv"][..], &year].concat());
+    let path = "GET /hrv-service/hrv/daily";
+    assert_eq!(
+        hrv.request_lines()[1..],
+        [
+            format!("{path}/2025-01-01/2025-06-29 HTTP/1.1"),
+            format!("{path}/2025-06-30/2025-12-26 HTTP/1.1"),
+            format!("{path}/2025-12-27/2025-12-31 HTTP/1.1"),
+        ]
+    );
+}
+
+#[test]
+fn many_requests_are_announced() {
+    let garmin = garmin("health-many", &["[]"; 22]);
+    let args = [
+        "health",
+        "sleep",
+        "--from",
+        "2024-01-01",
+        "--to",
+        "2025-11-11",
+    ];
+    let out = garmin.run(&args);
+    assert!(
+        stderr(&out).contains("takes 22 requests"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn the_default_is_the_last_seven_days() {
+    let garmin = garmin("health-default", &[DAYS]);
+    health(&garmin, &["steps"]);
+    let line = garmin.request_lines().pop().unwrap();
+    let date = |name: &str| {
+        let text = line.split(&format!("{name}=")).nth(1).unwrap();
+        text[..10].parse::<jiff::civil::Date>().unwrap()
+    };
+    let days = date("endDate").duration_since(date("startDate")).as_hours() / 24;
+    assert_eq!(days, 6);
+}
+
+#[test]
+fn no_data_is_a_success() {
+    for (i, (command, body)) in [
+        ("steps", ""),
+        ("steps", r#"{"data": null}"#),
+        ("steps", r#"{"data": []}"#),
+        ("hrv", ""),
+        ("hrv", r#"{"hrvSummaries": null}"#),
+        ("sleep", ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let garmin = garmin(&format!("health-none-{i}"), &[body]);
+        assert_eq!(health(&garmin, &[command, "--json"]), "[]\n");
+    }
+}
