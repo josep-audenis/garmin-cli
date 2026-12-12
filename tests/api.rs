@@ -3,130 +3,14 @@
 // clippy.toml only exempts #[test] functions, not helpers.
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
-    net::TcpListener,
-    path::PathBuf,
-    process::{Command, Output, Stdio},
-    sync::{Arc, Mutex},
-    thread,
-    time::{SystemTime, UNIX_EPOCH},
+    process::{Command, Stdio},
 };
 
-use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-
-const KEY: &str = "seeded-key";
-const TOKEN_LINE: &str =
-    "POST /personalapitoken-service/personal-api/personal-api-key/token HTTP/1.1";
-
-struct Reply {
-    status: u16,
-    headers: &'static str,
-    body: String,
-}
-
-fn reply(status: u16, body: impl Into<String>) -> Reply {
-    Reply {
-        status,
-        headers: "",
-        body: body.into(),
-    }
-}
-
-/// An access token that expires after `seconds`. `name` makes it distinguishable.
-fn token(name: &str, seconds: u64) -> Reply {
-    reply(200, jwt(name, seconds))
-}
-
-fn jwt(name: &str, seconds: u64) -> String {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let claims = format!(r#"{{"exp":{}}}"#, now.as_secs() + seconds);
-    let claims = BASE64_URL_SAFE_NO_PAD.encode(claims);
-    format!("seeded-token.{claims}.{name}")
-}
-
-struct Garmin {
-    base_url: String,
-    /// Head of each request, in order.
-    requests: Arc<Mutex<Vec<String>>>,
-    state_dir: PathBuf,
-}
-
-impl Garmin {
-    /// Answers requests with `replies` in order, then with HTTP 418.
-    fn new(test: &str, replies: Vec<Reply>) -> Self {
-        let state_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
-        let _ = fs::remove_dir_all(&state_dir);
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let seen = Arc::clone(&requests);
-        thread::spawn(move || {
-            let mut replies = replies.into_iter();
-            for stream in listener.incoming() {
-                let mut stream = stream.unwrap();
-                let head: Vec<String> = BufReader::new(&stream)
-                    .lines()
-                    .map(Result::unwrap)
-                    .take_while(|line| !line.is_empty())
-                    .collect();
-                seen.lock().unwrap().push(head.join("\n"));
-                let Reply {
-                    status,
-                    headers,
-                    body,
-                } = replies.next().unwrap_or_else(|| reply(418, ""));
-                let length = body.len();
-                write!(
-                    stream,
-                    "HTTP/1.1 {status} X\r\nConnection: close\r\nContent-Length: {length}\r\n{headers}\r\n{body}"
-                )
-                .unwrap();
-            }
-        });
-        Self {
-            base_url,
-            requests,
-            state_dir,
-        }
-    }
-
-    fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_garmin"));
-        command
-            .args(args)
-            .env("GARMIN_PERSONAL_API_KEY", KEY)
-            .env("GARMIN_PERSONAL_API_BASE_URL", &self.base_url)
-            .env("GARMIN_CLI_STATE_DIR", &self.state_dir)
-            .env("NO_PROXY", "*");
-        command
-    }
-
-    /// Always verbose, so that every test also checks the log for secrets.
-    fn run(&self, args: &[&str]) -> Output {
-        let out = self.command(args).arg("--verbose").output().unwrap();
-        for text in [&out.stdout, &out.stderr] {
-            let text = String::from_utf8_lossy(text);
-            assert!(!text.contains("seeded"), "leaked a secret: {text}");
-        }
-        out
-    }
-
-    fn request_lines(&self) -> Vec<String> {
-        let requests = self.requests.lock().unwrap();
-        let first = |head: &String| head.lines().next().unwrap().to_owned();
-        requests.iter().map(first).collect()
-    }
-
-    fn count(&self) -> usize {
-        self.requests.lock().unwrap().len()
-    }
-}
-
-fn stderr(out: &Output) -> String {
-    String::from_utf8(out.stderr.clone()).unwrap()
-}
+use common::{Garmin, Reply, TOKEN_LINE, reply, stderr, token};
 
 #[test]
 fn prints_the_response_untouched_and_reuses_the_token() {

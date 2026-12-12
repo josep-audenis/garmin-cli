@@ -1,13 +1,10 @@
 mod api;
 mod cli;
 mod commands;
+mod credentials;
 mod error;
 
-use std::{
-    env::{self, VarError},
-    path::PathBuf,
-    process::ExitCode,
-};
+use std::{env, path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 use etcetera::BaseStrategy;
@@ -28,20 +25,38 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: &Cli) -> Result<(), Error> {
+    let context = Context {
+        base_url: env::var("GARMIN_PERSONAL_API_BASE_URL")
+            .unwrap_or_else(|_| api::GLOBAL_HOST.into()),
+        state_dir: state_dir()?,
+        verbose: cli.verbose,
+    };
     match &cli.command {
-        Command::Api(args) => commands::api::run(&connect(cli.verbose)?, args),
+        Command::Auth(command) => commands::auth::run(&context, command),
+        Command::Api(args) => commands::api::run(&context.connect()?, args),
     }
 }
 
-fn connect(verbose: bool) -> Result<Client, Error> {
-    let key = match env::var("GARMIN_PERSONAL_API_KEY") {
-        Ok(text) => Secret::parse(&text).ok_or(Error::InvalidKey)?,
-        Err(VarError::NotPresent) => return Err(Error::NoKey),
-        Err(VarError::NotUnicode(_)) => return Err(Error::InvalidKey),
-    };
-    let base_url =
-        env::var("GARMIN_PERSONAL_API_BASE_URL").unwrap_or_else(|_| api::GLOBAL_HOST.into());
-    Ok(Client::new(&base_url, key, state_dir()?, verbose)?)
+struct Context {
+    base_url: String,
+    state_dir: PathBuf,
+    verbose: bool,
+}
+
+impl Context {
+    fn client(&self, key: Secret) -> Result<Client, Error> {
+        Ok(Client::new(
+            &self.base_url,
+            key,
+            self.state_dir.clone(),
+            self.verbose,
+        )?)
+    }
+
+    /// A client for the user's own key.
+    fn connect(&self) -> Result<Client, Error> {
+        self.client(credentials::find(self)?.0)
+    }
 }
 
 fn state_dir() -> Result<PathBuf, Error> {

@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use ureq::{Agent, Body, http::Response};
 
-pub use error::Error;
+pub use error::{Error, duration};
+pub use state::write_private;
 use state::{State, StateDir, Token};
 
 pub const KEY_PAGE: &str = "https://connect.garmin.com/app/settings/personalApiToken";
@@ -47,6 +48,11 @@ impl Secret {
         let text = text.trim();
         (!text.is_empty() && text.bytes().all(|b| b.is_ascii_graphic()))
             .then(|| Self(text.to_owned()))
+    }
+
+    /// Only for storing the secret. Never print it.
+    pub fn expose(&self) -> &str {
+        &self.0
     }
 }
 
@@ -97,6 +103,26 @@ impl Client {
             state: StateDir(state_dir),
             verbose,
         })
+    }
+
+    /// Gets an access token, which proves that Garmin accepts the key.
+    pub fn authenticate(&self) -> Result<(), Error> {
+        self.token(None).map(drop)
+    }
+
+    /// Seconds until the cached token expires, if there is one for this key.
+    pub fn token_expires_in(&self) -> Option<u64> {
+        let token = self.state.read().token?;
+        (token.fingerprint == self.fingerprint)
+            .then(|| token.expires_at.saturating_sub(now()))
+            .filter(|&seconds| seconds > 0)
+    }
+
+    /// Seconds until requests may be sent again, if Garmin blocked us.
+    pub fn blocked_for(&self) -> Option<u64> {
+        let state = self.state.read();
+        let until = state.token_blocked_until.max(state.data_blocked_until);
+        Some(until.saturating_sub(now())).filter(|&seconds| seconds > 0)
     }
 
     /// Sends an authenticated `GET`. `path` must start with `/`. An empty body means no data.
@@ -232,6 +258,15 @@ impl Client {
     }
 }
 
+/// Deletes the cached token. Keeps blocks, because they outlive a key.
+pub fn forget_token(state_dir: PathBuf) -> Result<(), Error> {
+    let dir = StateDir(state_dir);
+    let _lock = dir.lock()?;
+    let mut state = dir.read();
+    state.token = None;
+    dir.write(&state)
+}
+
 struct Reply {
     status: u16,
     retry_after: Option<i64>,
@@ -343,6 +378,19 @@ mod tests {
             "http://127.0.0.1.evil.test:80",
         ] {
             assert!(!is_allowed(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn durations_round_up() {
+        for (seconds, text) in [
+            (0, "1 second"),
+            (119, "119 seconds"),
+            (121, "3 minutes"),
+            (7200, "120 minutes"),
+            (7201, "3 hours"),
+        ] {
+            assert_eq!(duration(seconds), text);
         }
     }
 

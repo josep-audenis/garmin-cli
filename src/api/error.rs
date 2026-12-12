@@ -26,10 +26,12 @@ pub enum Error {
     BaseUrl,
 }
 
-fn duration(seconds: u64) -> String {
+/// Rounds up, so that waiting this long is always enough.
+pub fn duration(seconds: u64) -> String {
     match seconds {
         0..=1 => "1 second".into(),
         2..=119 => format!("{seconds} seconds"),
-        _ => format!("{} minutes", seconds.div_ceil(60)),
+        120..=7200 => format!("{} minutes", seconds.div_ceil(60)),
+        _ => format!("{} hours", seconds.div_ceil(3600)),
     }
 }
