@@ -20,6 +20,10 @@ pub enum Error {
     Network(#[from] ureq::Error),
     #[error("Garmin's token service sent something that is not an access token")]
     NotAToken,
+    #[error(
+        "Garmin rejected the request. It may not know the sport `{0}`. Names look like running or trail_running"
+    )]
+    Sport(String),
     #[error("Garmin sent something unexpected for {path}: {source}")]
     Unexpected {
         path: String,
