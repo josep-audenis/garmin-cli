@@ -2,7 +2,9 @@ mod api;
 mod cli;
 mod commands;
 mod credentials;
+mod dates;
 mod error;
+mod output;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
@@ -33,6 +35,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
     };
     match &cli.command {
         Command::Auth(command) => commands::auth::run(&context, command),
+        Command::Activities(command) => commands::activities::run(&context.connect()?, command),
         Command::Api(args) => commands::api::run(&context.connect()?, args),
     }
 }

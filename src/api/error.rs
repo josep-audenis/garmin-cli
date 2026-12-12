@@ -20,6 +20,11 @@ pub enum Error {
     Network(#[from] ureq::Error),
     #[error("Garmin's token service sent something that is not an access token")]
     NotAToken,
+    #[error("Garmin sent something unexpected for {path}: {source}")]
+    Unexpected {
+        path: String,
+        source: serde_json::Error,
+    },
     #[error("cannot use {}: {source}", path.display())]
     State { path: PathBuf, source: io::Error },
     #[error("the base URL must be one of Garmin's Personal API hosts")]

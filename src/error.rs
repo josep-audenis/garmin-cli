@@ -34,6 +34,8 @@ pub enum Error {
     KeyFile { path: PathBuf, source: io::Error },
     #[error("cannot find your home folder")]
     NoHome,
+    #[error("{0}")]
+    Dates(&'static str),
     #[error("the response is binary. Redirect it to a file")]
     BinaryToTerminal,
     #[error("cannot write the output: {0}")]
@@ -47,6 +49,8 @@ impl Error {
         match self {
             // The reader closed the pipe, as in `garmin ... | head`.
             Self::Output(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
+            // The same as clap's own usage errors.
+            Self::Dates(_) => 2,
             Self::NoKey
             | Self::InvalidKey(_)
             | Self::Store(_)
