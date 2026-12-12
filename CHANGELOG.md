@@ -1,0 +1,14 @@
+# Changelog
+
+Names and units of JSON and CSV fields do not change within a major version. Before 1.0, a change to them is listed here.
+
+## 0.1.0
+
+The first release.
+
+- `garmin auth`: log in with your own Garmin Personal API key, kept in the system's credential store.
+- `garmin activities list` and `get`, with dates, sport and text search.
+- `garmin health`: summary, sleep, HRV, resting heart rate, stress, Body Battery and steps.
+- `garmin config`: metric or imperial units, and Garmin's global or China servers. The China servers are untested.
+- `garmin api`: any other request to the Personal API.
+- Output as tables, tab-separated columns, CSV or JSON.
