@@ -3,7 +3,9 @@
 //! Garmin does not publish its request limits, and a block can last for days. So requests are
 //! sequential, the key is exchanged as rarely as possible, and a block is remembered between runs.
 
+mod endpoints;
 mod error;
+pub mod models;
 mod state;
 
 use std::{

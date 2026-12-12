@@ -23,6 +23,9 @@ pub enum Command {
     /// Log in with your Garmin Personal API key
     #[command(subcommand)]
     Auth(commands::auth::Command),
+    /// Work with your activities
+    #[command(subcommand)]
+    Activities(commands::activities::Command),
     /// Send a GET request to Garmin's Personal API and print the response
     Api(commands::api::Args),
 }
