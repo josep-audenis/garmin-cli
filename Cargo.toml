@@ -1,5 +1,5 @@
 [package]
-name = "garmin"
+name = "garmincli"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
@@ -10,6 +10,10 @@ readme = "README.md"
 keywords = ["garmin", "cli", "fitness", "running", "health"]
 categories = ["command-line-utilities"]
 exclude = ["/.github"]
+
+[[bin]]
+name = "garmin"
+path = "src/main.rs"
 
 [dependencies]
 base64 = "0.23"
