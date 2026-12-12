@@ -1,4 +1,6 @@
-use clap::Parser;
+use clap::{Parser, Subcommand};
+
+use crate::commands;
 
 /// Your Garmin Connect data in the terminal (unofficial, not affiliated with Garmin)
 #[derive(Debug, Parser)]
@@ -8,7 +10,19 @@ use clap::Parser;
     version,
     arg_required_else_help = true
 )]
-pub struct Cli {}
+pub struct Cli {
+    /// Log each request to stderr
+    #[arg(long, global = true)]
+    pub verbose: bool,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Send a GET request to Garmin's Personal API and print the response
+    Api(commands::api::Args),
+}
 
 #[cfg(test)]
 mod tests {
