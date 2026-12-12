@@ -178,10 +178,135 @@ fn bad_arguments_exit_2_without_a_request() {
         &["--last", "9999y"],
         &["--from=-000001-01-01"],
         &["--limit", "0"],
+        &["--sport", ""],
+        &["--search", ""],
         &["--json", "--csv"],
     ] {
         let out = garmin.run(&[&["activities", "list"], args].concat());
         assert_eq!(out.status.code(), Some(2), "{args:?}: {}", stderr(&out));
     }
+    for args in [&["get"][..], &["get", "abc"], &["get", "-1"]] {
+        let out = garmin.run(&[&["activities"], args].concat());
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {}", stderr(&out));
+    }
     assert_eq!(garmin.count(), 0);
+}
+
+#[test]
+fn a_main_sport_and_search_take_one_request() {
+    let garmin = garmin("activities-sport", &["[]"]);
+    list(&garmin, &["--sport", "running", "--search", "a&b c"]);
+    assert_eq!(
+        queries(&garmin),
+        ["start=0&limit=20&activityType=running&search=a%26b%20c"]
+    );
+}
+
+#[test]
+fn a_sport_below_a_main_one_uses_the_other_parameter_on_every_page() {
+    let garmin = Garmin::new(
+        "activities-subtype",
+        vec![
+            token("a", 86400),
+            reply(400, "{}"),
+            reply(200, page(0, 99)),
+            reply(200, page(99, 1)),
+        ],
+    );
+    let args = ["--sport", "trail_running", "--limit", "150"];
+    assert_eq!(list(&garmin, &args).lines().count(), 100);
+    assert_eq!(
+        queries(&garmin),
+        [
+            "start=0&limit=99&activityType=trail_running",
+            "start=0&limit=99&activitySubType=trail_running",
+            "start=99&limit=51&activitySubType=trail_running"
+        ]
+    );
+}
+
+#[test]
+fn only_a_request_with_a_sport_is_tried_again_and_only_once() {
+    let bad = || reply(400, "{}");
+    for (name, args, requests, message) in [
+        ("sport", &["--sport", "runing"][..], 3, "sport `runing`"),
+        ("plain", &[], 2, "HTTP 400"),
+    ] {
+        let replies = vec![token("a", 86400), bad(), bad(), bad()];
+        let garmin = Garmin::new(&format!("activities-400-{name}"), replies);
+        let out = garmin.run(&[&["activities", "list"], args].concat());
+        assert_eq!(out.status.code(), Some(1));
+        assert!(stderr(&out).contains(message), "{}", stderr(&out));
+        assert_eq!(garmin.count(), requests);
+    }
+}
+
+/// Invented values.
+const ONE: &str = r#"{
+  "activityId": 101, "activityName": "Morning", "description": "Easy\nand flat",
+  "locationName": "Springfield", "activityTypeDTO": {"typeKey": "running"},
+  "summaryDTO": {
+    "startTimeLocal": "2026-07-12T07:30:00.0", "startTimeGMT": "2026-07-12T05:30:00.0",
+    "distance": 10000.0, "duration": 3600.0, "movingDuration": 3590.0, "elapsedDuration": 3700.0,
+    "elevationGain": 85.0, "elevationLoss": 80.0, "averageSpeed": 2.5, "maxSpeed": 4.0,
+    "averageHR": 145.0, "maxHR": 171.0, "averageRunCadence": 172.0,
+    "averagePower": 250.0, "normalizedPower": 260.0, "calories": 640.0,
+    "activityTrainingLoad": 120.6, "trainingEffect": 3.1, "anaerobicTrainingEffect": 0.5
+  }
+}"#;
+
+#[test]
+fn get_shows_one_activity() {
+    let garmin = garmin("activity", &[ONE, ONE, ONE, "{}", ""]);
+    let get = |args: &[&str]| {
+        let out = garmin.run(&[&["activities", "get", "101"], args].concat());
+        assert!(out.status.success(), "{}", stderr(&out));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let expected = r#"{
+  "id": 101,
+  "name": "Morning",
+  "description": "Easy\nand flat",
+  "sport": "running",
+  "location": "Springfield",
+  "start_time": "2026-07-12T07:30:00+02:00",
+  "distance_m": 10000.0,
+  "duration_s": 3600.0,
+  "moving_duration_s": 3590.0,
+  "elapsed_duration_s": 3700.0,
+  "elevation_gain_m": 85.0,
+  "elevation_loss_m": 80.0,
+  "avg_speed_mps": 2.5,
+  "max_speed_mps": 4.0,
+  "avg_hr_bpm": 145.0,
+  "max_hr_bpm": 171.0,
+  "avg_run_cadence_spm": 172.0,
+  "avg_bike_cadence_rpm": null,
+  "avg_power_w": 250.0,
+  "normalized_power_w": 260.0,
+  "calories_kcal": 640.0,
+  "training_load": 120.6,
+  "aerobic_training_effect": 3.1,
+  "anaerobic_training_effect": 0.5
+}
+"#;
+    assert_eq!(get(&["--json"]), expected);
+    let csv = get(&["--csv"]);
+    assert!(csv.starts_with("id,name,description,"), "{csv}");
+    assert!(
+        csv.contains("\n101,Morning,\"Easy\nand flat\",running,"),
+        "{csv}"
+    );
+    let plain = get(&[]);
+    for line in [
+        "Description\tEasy and flat",
+        "Avg speed\t9.0 km/h (6:40 /km)",
+        "Avg cadence\t172 steps/min",
+    ] {
+        assert!(plain.lines().any(|l| l == line), "{line}: {plain}");
+    }
+    assert!(get(&["--json"]).contains("\"start_time\": null"));
+    assert_eq!(get(&["--json"]), "");
+    let line = "GET /activity-service/activity/101 HTTP/1.1";
+    assert_eq!(garmin.request_lines()[1..], [line; 5]);
 }

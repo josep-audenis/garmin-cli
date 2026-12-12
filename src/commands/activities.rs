@@ -1,8 +1,9 @@
+use clap::builder::NonEmptyStringValueParser;
 use jiff::{civil::DateTime, tz::Offset};
 use serde::Serialize;
 
 use crate::{
-    api::{Client, models},
+    api::{ActivityFilter, Client, models},
     dates,
     error::Error,
     output::{self, Column},
@@ -14,9 +15,22 @@ pub enum Command {
     List {
         #[command(flatten)]
         dates: dates::Args,
+        /// Only this sport, such as running, which includes trail_running, or trail_running alone
+        #[arg(long, value_parser = NonEmptyStringValueParser::new())]
+        sport: Option<String>,
+        /// Only activities with this text in the name or description
+        #[arg(long, value_name = "TEXT", value_parser = NonEmptyStringValueParser::new())]
+        search: Option<String>,
         /// Stop after this many activities
         #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
         limit: Option<u32>,
+        #[command(flatten)]
+        output: output::Args,
+    },
+    /// Show one activity
+    Get {
+        /// The ID, as shown by `garmin activities list`
+        id: u64,
         #[command(flatten)]
         output: output::Args,
     },
@@ -26,6 +40,8 @@ pub fn run(client: &Client, command: &Command) -> Result<(), Error> {
     match command {
         Command::List {
             dates,
+            sport,
+            search,
             limit,
             output,
         } => {
@@ -33,10 +49,22 @@ pub fn run(client: &Client, command: &Command) -> Result<(), Error> {
             let limit = limit
                 .map(|limit| limit as usize)
                 .or(range.is_none().then_some(20));
-            let activities = client.activities(range, limit)?;
+            let activities = client.activities(&ActivityFilter {
+                range,
+                sport: sport.as_deref(),
+                search: search.as_deref(),
+                limit,
+            })?;
             let activities: Vec<_> = activities.into_iter().map(Activity::from).collect();
             output::print(output, &activities, &COLUMNS)
         }
+        Command::Get { id, output } => match client.activity(*id)? {
+            Some(activity) => output::print_one(output, &Detail::from(activity), &DETAIL),
+            None => {
+                eprintln!("No data.");
+                Ok(())
+            }
+        },
     }
 }
 
@@ -122,6 +150,129 @@ const COLUMNS: [Column<Activity>; 8] = [
     },
 ];
 
+/// Public contract, like [`Activity`]. Shared fields have the same names.
+#[derive(Serialize)]
+struct Detail {
+    id: Option<i64>,
+    name: Option<String>,
+    description: Option<String>,
+    sport: Option<String>,
+    location: Option<String>,
+    start_time: Option<String>,
+    distance_m: Option<f64>,
+    duration_s: Option<f64>,
+    moving_duration_s: Option<f64>,
+    elapsed_duration_s: Option<f64>,
+    elevation_gain_m: Option<f64>,
+    elevation_loss_m: Option<f64>,
+    avg_speed_mps: Option<f64>,
+    max_speed_mps: Option<f64>,
+    avg_hr_bpm: Option<f64>,
+    max_hr_bpm: Option<f64>,
+    avg_run_cadence_spm: Option<f64>,
+    avg_bike_cadence_rpm: Option<f64>,
+    avg_power_w: Option<f64>,
+    normalized_power_w: Option<f64>,
+    calories_kcal: Option<f64>,
+    training_load: Option<f64>,
+    aerobic_training_effect: Option<f64>,
+    anaerobic_training_effect: Option<f64>,
+}
+
+impl From<models::ActivityDetail> for Detail {
+    fn from(a: models::ActivityDetail) -> Self {
+        let s = a.summary.unwrap_or_default();
+        Self {
+            id: a.activity_id,
+            name: a.activity_name,
+            description: a.description,
+            sport: a.activity_type.and_then(|t| t.type_key),
+            location: a.location_name,
+            start_time: s
+                .start_time_local
+                .map(|local| with_offset(&local, s.start_time_gmt.as_deref())),
+            distance_m: s.distance,
+            duration_s: s.duration,
+            moving_duration_s: s.moving_duration,
+            elapsed_duration_s: s.elapsed_duration,
+            elevation_gain_m: s.elevation_gain,
+            elevation_loss_m: s.elevation_loss,
+            avg_speed_mps: s.average_speed,
+            max_speed_mps: s.max_speed,
+            avg_hr_bpm: s.average_hr,
+            max_hr_bpm: s.max_hr,
+            avg_run_cadence_spm: s.average_run_cadence,
+            avg_bike_cadence_rpm: s.average_bike_cadence,
+            avg_power_w: s.average_power,
+            normalized_power_w: s.normalized_power,
+            calories_kcal: s.calories,
+            training_load: s.activity_training_load,
+            aerobic_training_effect: s.training_effect,
+            anaerobic_training_effect: s.anaerobic_training_effect,
+        }
+    }
+}
+
+const fn field(header: &'static str, cell: fn(&Detail) -> Option<String>) -> Column<Detail> {
+    Column {
+        header,
+        align_right: false,
+        cell,
+    }
+}
+
+const DETAIL: [Column<Detail>; 23] = [
+    field("Name", |a| a.name.clone()),
+    field("Description", |a| a.description.clone()),
+    field("ID", |a| a.id.map(|id| id.to_string())),
+    field("Sport", |a| a.sport.clone()),
+    field("Location", |a| a.location.clone()),
+    field("Start", |a| a.start_time.clone()),
+    field("Distance", |a| {
+        a.distance_m.map(|m| format!("{:.2} km", m / 1000.0))
+    }),
+    field("Time", |a| a.duration_s.map(clock)),
+    field("Moving time", |a| a.moving_duration_s.map(clock)),
+    field("Elapsed time", |a| a.elapsed_duration_s.map(clock)),
+    field("Elevation gain", |a| whole(a.elevation_gain_m, "m")),
+    field("Elevation loss", |a| whole(a.elevation_loss_m, "m")),
+    field("Avg speed", |a| a.avg_speed_mps.map(speed)),
+    field("Max speed", |a| a.max_speed_mps.map(speed)),
+    field("Avg heart rate", |a| whole(a.avg_hr_bpm, "bpm")),
+    field("Max heart rate", |a| whole(a.max_hr_bpm, "bpm")),
+    field("Avg cadence", |a| {
+        whole(a.avg_run_cadence_spm, "steps/min").or_else(|| whole(a.avg_bike_cadence_rpm, "rpm"))
+    }),
+    field("Avg power", |a| whole(a.avg_power_w, "W")),
+    field("Normalized power", |a| whole(a.normalized_power_w, "W")),
+    field("Calories", |a| whole(a.calories_kcal, "kcal")),
+    field("Training load", |a| {
+        a.training_load.map(|load| format!("{load:.0}"))
+    }),
+    field("Aerobic effect", |a| {
+        a.aerobic_training_effect
+            .map(|effect| format!("{effect:.1}"))
+    }),
+    field("Anaerobic effect", |a| {
+        a.anaerobic_training_effect
+            .map(|effect| format!("{effect:.1}"))
+    }),
+];
+
+fn whole(value: Option<f64>, unit: &str) -> Option<String> {
+    value.map(|value| format!("{value:.0} {unit}"))
+}
+
+/// Speed and, for runners, the same as pace: 10.0 km/h (6:00 /km).
+fn speed(mps: f64) -> String {
+    let speed = format!("{:.1} km/h", mps * 3.6);
+    if mps <= 0.0 {
+        return speed;
+    }
+    let pace = (1000.0 / mps).round() as u64;
+    format!("{speed} ({}:{:02} /km)", pace / 60, pace % 60)
+}
+
 /// RFC 3339. Garmin sends local time and GMT without an offset, so the offset is their difference.
 /// Without a usable GMT time, the result has no offset.
 fn with_offset(local: &str, gmt: Option<&str>) -> String {
@@ -163,6 +314,21 @@ mod tests {
         ] {
             assert_eq!(with_offset(local, gmt), expected, "{gmt:?}");
         }
+    }
+
+    #[test]
+    fn start_times_can_be_iso_8601() {
+        assert_eq!(
+            with_offset("2026-07-12T07:30:00.0", Some("2026-07-12T05:30:00.0")),
+            "2026-07-12T07:30:00+02:00"
+        );
+    }
+
+    #[test]
+    fn speeds_have_a_pace() {
+        assert_eq!(speed(10.0 / 3.6), "10.0 km/h (6:00 /km)");
+        assert_eq!(speed(2.7789), "10.0 km/h (6:00 /km)");
+        assert_eq!(speed(0.0), "0.0 km/h");
     }
 
     #[test]

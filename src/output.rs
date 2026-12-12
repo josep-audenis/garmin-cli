@@ -34,21 +34,60 @@ pub struct Column<T> {
     pub cell: fn(&T) -> Option<String>,
 }
 
+impl Args {
+    fn format(&self) -> Format {
+        match self {
+            Self { json: true, .. } => Format::Json,
+            Self { csv: true, .. } => Format::Csv,
+            Self { plain: true, .. } => Format::Plain,
+            _ if io::stdout().is_terminal() => Format::Table,
+            _ => Format::Plain,
+        }
+    }
+}
+
 /// JSON and CSV print the fields of `T`, which are a public contract. The others print `columns`.
 pub fn print<T: Serialize>(args: &Args, rows: &[T], columns: &[Column<T>]) -> Result<(), Error> {
-    let mut out = io::stdout().lock();
-    let format = match args {
-        Args { json: true, .. } => Format::Json,
-        Args { csv: true, .. } => Format::Csv,
-        Args { plain: true, .. } => Format::Plain,
-        _ if out.is_terminal() => Format::Table,
-        _ => Format::Plain,
-    };
     if rows.is_empty() {
         eprintln!("No data.");
     }
-    out.write_all(&render(format, rows, columns)?)?;
+    write(&render(args.format(), rows, columns)?)
+}
+
+/// Like [`print`], but JSON is an object, and the table and plain formats have a line per column.
+pub fn print_one<T: Serialize>(args: &Args, row: &T, columns: &[Column<T>]) -> Result<(), Error> {
+    write(&render_one(args.format(), row, columns)?)
+}
+
+fn write(bytes: &[u8]) -> Result<(), Error> {
+    let mut out = io::stdout().lock();
+    out.write_all(bytes)?;
     Ok(out.flush()?)
+}
+
+fn render_one<T: Serialize>(
+    format: Format,
+    row: &T,
+    columns: &[Column<T>],
+) -> Result<Vec<u8>, io::Error> {
+    let rows = std::slice::from_ref(row);
+    let headers = columns.iter().map(|column| column.header);
+    let pairs = headers.zip(cells(rows, columns, "").into_iter().flatten());
+    let text: String = match format {
+        Format::Json => serde_json::to_string_pretty(row)? + "\n",
+        Format::Csv => return render(format, rows, columns),
+        Format::Plain => pairs
+            .map(|(header, cell)| format!("{header}\t{cell}\n"))
+            .collect(),
+        Format::Table => {
+            let width = columns.iter().map(|c| c.header.len()).max().unwrap_or(0);
+            pairs
+                .filter(|(_, cell)| !cell.is_empty())
+                .map(|(header, cell)| format!("{header:<width$}  {cell}\n"))
+                .collect()
+        }
+    };
+    Ok(text.into_bytes())
 }
 
 fn render<T: Serialize>(
@@ -167,6 +206,22 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&text(Format::Json, &rows)).unwrap();
         assert_eq!(json[0]["distance_m"], 10500.0);
         assert!(json[1]["distance_m"].is_null());
+    }
+
+    #[test]
+    fn one_row() {
+        let row = Row {
+            distance_m: None,
+            name: "a\tb",
+        };
+        let text = |format| String::from_utf8(render_one(format, &row, &COLUMNS).unwrap()).unwrap();
+        assert_eq!(text(Format::Table), "NAME  a b\n");
+        assert_eq!(text(Format::Plain), "KM\t\nNAME\ta b\n");
+        assert_eq!(text(Format::Csv), "distance_m,name\n,a\tb\n");
+        assert_eq!(
+            text(Format::Json),
+            "{\n  \"distance_m\": null,\n  \"name\": \"a\\tb\"\n}\n"
+        );
     }
 
     #[test]
