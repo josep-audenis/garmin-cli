@@ -1,0 +1,2 @@
+# Same bytes on every system, so output tests do not depend on git settings.
+* text=auto eol=lf
