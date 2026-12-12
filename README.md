@@ -2,7 +2,7 @@
 
 An unofficial command-line tool for your own Garmin Connect data, built on Garmin's official Personal API. Not affiliated with Garmin.
 
-**Early development: there is nothing to install yet.** The first release will cover signing in, activities, sleep, HRV and daily health. See the [roadmap](docs/roadmap.md).
+**Early development: there is nothing to install yet.** The first release will cover signing in, activities, sleep, HRV and daily health.
 
 ## What to expect
 
@@ -27,7 +27,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-Read the [design](docs/design.md) before making larger changes.
+Open an issue before making larger changes.
 
 ## License
 
