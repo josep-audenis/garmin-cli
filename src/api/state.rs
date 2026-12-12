@@ -3,7 +3,7 @@
 use std::{
     fs::{self, File},
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
@@ -58,25 +58,25 @@ impl StateDir {
     /// Call only while holding the lock.
     pub fn write(&self, state: &State) -> Result<(), Error> {
         let path = self.0.join("state.json");
-        let temporary = self.0.join("state.json.tmp");
-        let save = || -> io::Result<()> {
-            // Start from a new file, so that its permissions are always ours.
-            match fs::remove_file(&temporary) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-                _ => {}
-            }
-            let mut options = File::options();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            options
-                .open(&temporary)?
-                .write_all(&serde_json::to_vec(state)?)?;
-            fs::rename(&temporary, &path)
-        };
-        save().map_err(|source| Error::State {
-            path: path.clone(),
-            source,
-        })
+        serde_json::to_vec(state)
+            .map_err(io::Error::from)
+            .and_then(|bytes| write_private(&path, &bytes))
+            .map_err(|source| Error::State { path, source })
     }
+}
+
+/// Replaces a file with one that, on Unix, only the user can read.
+pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temporary = path.with_extension("tmp");
+    // Start from a new file, so that its permissions are always ours.
+    match fs::remove_file(&temporary) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(&temporary)?.write_all(bytes)?;
+    fs::rename(&temporary, path)
 }

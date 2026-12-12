@@ -1,16 +1,37 @@
-use std::io;
+use std::{io, path::PathBuf};
 
-use crate::api;
+use crate::{
+    api,
+    credentials::{self, Place},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "no API key. Create one at {} and set GARMIN_PERSONAL_API_KEY to it",
+        "no API key. Run `garmin auth login`, or set {}. Create a key at {}",
+        credentials::VARIABLE,
         api::KEY_PAGE
     )]
     NoKey,
-    #[error("GARMIN_PERSONAL_API_KEY is empty or has characters that a key cannot have")]
-    InvalidKey,
+    #[error("the API key from {0} is empty or has characters that a key cannot have")]
+    InvalidKey(&'static str),
+    #[error(
+        "{} is set, and commands use it instead of a saved key. Unset it first, then log in",
+        credentials::VARIABLE
+    )]
+    VariableSet,
+    #[error("no terminal to ask for the key. Pipe it to `garmin auth login --with-key`")]
+    NoTerminal,
+    #[error("cannot read the key: {0}")]
+    ReadKey(io::Error),
+    #[error(
+        "cannot use {place}: {0}. Set {variable}, or save the key in a plain file with `garmin auth login --insecure-storage`",
+        place = Place::Store,
+        variable = credentials::VARIABLE
+    )]
+    Store(String),
+    #[error("cannot use {}: {source}", path.display())]
+    KeyFile { path: PathBuf, source: io::Error },
     #[error("cannot find your home folder")]
     NoHome,
     #[error("the response is binary. Redirect it to a file")]
@@ -26,7 +47,10 @@ impl Error {
         match self {
             // The reader closed the pipe, as in `garmin ... | head`.
             Self::Output(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
-            Self::NoKey | Self::InvalidKey | Self::Api(api::Error::KeyRejected) => 4,
+            Self::NoKey
+            | Self::InvalidKey(_)
+            | Self::Store(_)
+            | Self::Api(api::Error::KeyRejected) => 4,
             Self::Api(api::Error::RateLimited { .. }) => 5,
             _ => 1,
         }
