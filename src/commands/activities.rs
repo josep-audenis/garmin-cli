@@ -1,12 +1,11 @@
 use clap::builder::NonEmptyStringValueParser;
-use jiff::{civil::DateTime, tz::Offset};
 use serde::Serialize;
 
 use crate::{
     api::{ActivityFilter, Client, models},
-    dates,
+    dates::{self, with_offset},
     error::Error,
-    output::{self, Column},
+    output::{self, Column, clock},
 };
 
 #[derive(Debug, clap::Subcommand)]
@@ -107,47 +106,17 @@ impl From<models::Activity> for Activity {
 }
 
 const COLUMNS: [Column<Activity>; 8] = [
-    Column {
-        header: "ID",
-        align_right: false,
-        cell: |a| a.id.map(|id| id.to_string()),
-    },
-    Column {
-        header: "START",
-        align_right: false,
-        // Up to the minute: 2026-12-12T07:30:00+01:00
-        cell: |a| Some(a.start_time.as_ref()?.get(..16)?.replace('T', " ")),
-    },
-    Column {
-        header: "SPORT",
-        align_right: false,
-        cell: |a| a.sport.clone(),
-    },
-    Column {
-        header: "KM",
-        align_right: true,
-        cell: |a| a.distance_m.map(|m| format!("{:.2}", m / 1000.0)),
-    },
-    Column {
-        header: "TIME",
-        align_right: true,
-        cell: |a| a.duration_s.map(clock),
-    },
-    Column {
-        header: "AVG HR",
-        align_right: true,
-        cell: |a| a.avg_hr_bpm.map(|hr| format!("{hr:.0}")),
-    },
-    Column {
-        header: "LOAD",
-        align_right: true,
-        cell: |a| a.training_load.map(|load| format!("{load:.0}")),
-    },
-    Column {
-        header: "NAME",
-        align_right: false,
-        cell: |a| a.name.clone(),
-    },
+    Column::left("ID", |a| a.id.map(|id| id.to_string())),
+    // Up to the minute: 2026-12-12T07:30:00+01:00
+    Column::left("START", |a| {
+        Some(a.start_time.as_ref()?.get(..16)?.replace('T', " "))
+    }),
+    Column::left("SPORT", |a| a.sport.clone()),
+    Column::right("KM", |a| a.distance_m.map(|m| format!("{:.2}", m / 1000.0))),
+    Column::right("TIME", |a| a.duration_s.map(clock)),
+    Column::right("AVG HR", |a| a.avg_hr_bpm.map(|hr| format!("{hr:.0}"))),
+    Column::right("LOAD", |a| a.training_load.map(|load| format!("{load:.0}"))),
+    Column::left("NAME", |a| a.name.clone()),
 ];
 
 /// Public contract, like [`Activity`]. Shared fields have the same names.
@@ -213,47 +182,39 @@ impl From<models::ActivityDetail> for Detail {
     }
 }
 
-const fn field(header: &'static str, cell: fn(&Detail) -> Option<String>) -> Column<Detail> {
-    Column {
-        header,
-        align_right: false,
-        cell,
-    }
-}
-
 const DETAIL: [Column<Detail>; 23] = [
-    field("Name", |a| a.name.clone()),
-    field("Description", |a| a.description.clone()),
-    field("ID", |a| a.id.map(|id| id.to_string())),
-    field("Sport", |a| a.sport.clone()),
-    field("Location", |a| a.location.clone()),
-    field("Start", |a| a.start_time.clone()),
-    field("Distance", |a| {
+    Column::left("Name", |a| a.name.clone()),
+    Column::left("Description", |a| a.description.clone()),
+    Column::left("ID", |a| a.id.map(|id| id.to_string())),
+    Column::left("Sport", |a| a.sport.clone()),
+    Column::left("Location", |a| a.location.clone()),
+    Column::left("Start", |a| a.start_time.clone()),
+    Column::left("Distance", |a| {
         a.distance_m.map(|m| format!("{:.2} km", m / 1000.0))
     }),
-    field("Time", |a| a.duration_s.map(clock)),
-    field("Moving time", |a| a.moving_duration_s.map(clock)),
-    field("Elapsed time", |a| a.elapsed_duration_s.map(clock)),
-    field("Elevation gain", |a| whole(a.elevation_gain_m, "m")),
-    field("Elevation loss", |a| whole(a.elevation_loss_m, "m")),
-    field("Avg speed", |a| a.avg_speed_mps.map(speed)),
-    field("Max speed", |a| a.max_speed_mps.map(speed)),
-    field("Avg heart rate", |a| whole(a.avg_hr_bpm, "bpm")),
-    field("Max heart rate", |a| whole(a.max_hr_bpm, "bpm")),
-    field("Avg cadence", |a| {
+    Column::left("Time", |a| a.duration_s.map(clock)),
+    Column::left("Moving time", |a| a.moving_duration_s.map(clock)),
+    Column::left("Elapsed time", |a| a.elapsed_duration_s.map(clock)),
+    Column::left("Elevation gain", |a| whole(a.elevation_gain_m, "m")),
+    Column::left("Elevation loss", |a| whole(a.elevation_loss_m, "m")),
+    Column::left("Avg speed", |a| a.avg_speed_mps.map(speed)),
+    Column::left("Max speed", |a| a.max_speed_mps.map(speed)),
+    Column::left("Avg heart rate", |a| whole(a.avg_hr_bpm, "bpm")),
+    Column::left("Max heart rate", |a| whole(a.max_hr_bpm, "bpm")),
+    Column::left("Avg cadence", |a| {
         whole(a.avg_run_cadence_spm, "steps/min").or_else(|| whole(a.avg_bike_cadence_rpm, "rpm"))
     }),
-    field("Avg power", |a| whole(a.avg_power_w, "W")),
-    field("Normalized power", |a| whole(a.normalized_power_w, "W")),
-    field("Calories", |a| whole(a.calories_kcal, "kcal")),
-    field("Training load", |a| {
+    Column::left("Avg power", |a| whole(a.avg_power_w, "W")),
+    Column::left("Normalized power", |a| whole(a.normalized_power_w, "W")),
+    Column::left("Calories", |a| whole(a.calories_kcal, "kcal")),
+    Column::left("Training load", |a| {
         a.training_load.map(|load| format!("{load:.0}"))
     }),
-    field("Aerobic effect", |a| {
+    Column::left("Aerobic effect", |a| {
         a.aerobic_training_effect
             .map(|effect| format!("{effect:.1}"))
     }),
-    field("Anaerobic effect", |a| {
+    Column::left("Anaerobic effect", |a| {
         a.anaerobic_training_effect
             .map(|effect| format!("{effect:.1}"))
     }),
@@ -273,68 +234,14 @@ fn speed(mps: f64) -> String {
     format!("{speed} ({}:{:02} /km)", pace / 60, pace % 60)
 }
 
-/// RFC 3339. Garmin sends local time and GMT without an offset, so the offset is their difference.
-/// Without a usable GMT time, the result has no offset.
-fn with_offset(local: &str, gmt: Option<&str>) -> String {
-    let parse = |text: &str| text.parse::<DateTime>().ok();
-    let Some(local_time) = parse(local) else {
-        return local.to_owned();
-    };
-    let time = gmt.and_then(parse).and_then(|gmt| {
-        let seconds = local_time.duration_since(gmt).as_secs();
-        let offset = Offset::from_seconds(seconds.try_into().ok()?).ok()?;
-        let time = offset.to_timestamp(local_time).ok()?;
-        Some(time.display_with_offset(offset).to_string())
-    });
-    time.unwrap_or_else(|| local_time.to_string())
-}
-
-/// Hours, minutes and seconds, as in 1:02:03.
-fn clock(seconds: f64) -> String {
-    let seconds = seconds.round() as u64;
-    let (hours, minutes) = (seconds / 3600, seconds / 60 % 60);
-    format!("{hours}:{minutes:02}:{:02}", seconds % 60)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn start_times_get_their_offset() {
-        let local = "2026-12-12 07:30:00";
-        for (gmt, expected) in [
-            (Some("2026-12-12 06:30:00"), "2026-12-12T07:30:00+01:00"),
-            (Some("2026-12-12 02:00:00"), "2026-12-12T07:30:00+05:30"),
-            (Some("2026-12-12 15:30:00"), "2026-12-12T07:30:00-08:00"),
-            (Some("2026-12-12 07:30:00"), "2026-12-12T07:30:00+00:00"),
-            (Some("2020-01-01 00:00:00"), "2026-12-12T07:30:00"),
-            (Some("?"), "2026-12-12T07:30:00"),
-            (None, "2026-12-12T07:30:00"),
-        ] {
-            assert_eq!(with_offset(local, gmt), expected, "{gmt:?}");
-        }
-    }
-
-    #[test]
-    fn start_times_can_be_iso_8601() {
-        assert_eq!(
-            with_offset("2026-07-12T07:30:00.0", Some("2026-07-12T05:30:00.0")),
-            "2026-07-12T07:30:00+02:00"
-        );
-    }
 
     #[test]
     fn speeds_have_a_pace() {
         assert_eq!(speed(10.0 / 3.6), "10.0 km/h (6:00 /km)");
         assert_eq!(speed(2.7789), "10.0 km/h (6:00 /km)");
         assert_eq!(speed(0.0), "0.0 km/h");
-    }
-
-    #[test]
-    fn durations_round_to_seconds() {
-        assert_eq!(clock(59.6), "0:01:00");
-        assert_eq!(clock(3723.0), "1:02:03");
-        assert_eq!(clock(90000.0), "25:00:00");
     }
 }

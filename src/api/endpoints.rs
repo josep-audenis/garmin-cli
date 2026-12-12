@@ -1,15 +1,21 @@
 //! One function per endpoint. They own its limits, such as page sizes.
 
-use jiff::civil::Date;
-use serde::de::DeserializeOwned;
+use jiff::{ToSpan, civil::Date};
+use serde::{Deserialize, de::DeserializeOwned};
 
 use super::{
     Client, Error,
-    models::{Activity, ActivityDetail},
+    models::{Activity, ActivityDetail, DailySummary, Hrv, Sleep},
 };
 
 /// The documented default, and the largest size known to work.
 const ACTIVITIES_PER_PAGE: usize = 99;
+
+/// Documented limits on the days in one request.
+const SUMMARY_DAYS: i32 = 365;
+const SLEEP_DAYS: i32 = 31;
+/// Not documented. This many worked on 2026-12-12; more was not tried.
+const HRV_DAYS: i32 = 180;
 
 /// Garmin's activity types without a parent, on 2026-12-12. The other 139 are below one of these.
 const MAIN_SPORTS: [&str; 16] = [
@@ -89,6 +95,38 @@ impl Client {
         self.get_json(&format!("/activity-service/activity/{id}"), &[])
     }
 
+    pub fn daily_summaries(&self, range: (Date, Date)) -> Result<Vec<DailySummary>, Error> {
+        #[derive(Deserialize)]
+        struct Page {
+            data: Option<Vec<DailySummary>>,
+        }
+        in_windows(range, SUMMARY_DAYS, |from, to| {
+            let path = "/usersummary-service/v2/dailysummaries";
+            let page: Option<Page> = self.get_json(path, &dates(from, to))?;
+            Ok(page.and_then(|page| page.data))
+        })
+    }
+
+    pub fn sleep(&self, range: (Date, Date)) -> Result<Vec<Sleep>, Error> {
+        in_windows(range, SLEEP_DAYS, |from, to| {
+            let path = "/sleep-service/sleep/dailySleepSummariesByDate";
+            self.get_json(path, &dates(from, to))
+        })
+    }
+
+    pub fn hrv(&self, range: (Date, Date)) -> Result<Vec<Hrv>, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Page {
+            hrv_summaries: Option<Vec<Hrv>>,
+        }
+        in_windows(range, HRV_DAYS, |from, to| {
+            let path = format!("/hrv-service/hrv/daily/{from}/{to}");
+            let page: Option<Page> = self.get_json(&path, &[])?;
+            Ok(page.and_then(|page| page.hrv_summaries))
+        })
+    }
+
     /// `None` if the body is empty, which is how Garmin says that there is no data.
     fn get_json<T: DeserializeOwned>(
         &self,
@@ -105,5 +143,58 @@ impl Client {
                 path: path.to_owned(),
                 source,
             })
+    }
+}
+
+fn dates(from: Date, to: Date) -> [(String, String); 2] {
+    [
+        ("startDate".to_owned(), from.to_string()),
+        ("endDate".to_owned(), to.to_string()),
+    ]
+}
+
+/// Covers the range with the fewest requests of at most `days` days each, oldest first.
+fn in_windows<T>(
+    range: (Date, Date),
+    days: i32,
+    mut fetch: impl FnMut(Date, Date) -> Result<Option<Vec<T>>, Error>,
+) -> Result<Vec<T>, Error> {
+    let windows = windows(range, days);
+    if windows.len() > 20 {
+        eprintln!("This takes {} requests.", windows.len());
+    }
+    let mut rows = Vec::new();
+    for (from, to) in windows {
+        rows.extend(fetch(from, to)?.unwrap_or_default());
+    }
+    Ok(rows)
+}
+
+fn windows((from, to): (Date, Date), days: i32) -> Vec<(Date, Date)> {
+    let starts = from.series(days.days()).take_while(|start| *start <= to);
+    starts
+        .map(|start| (start, start.saturating_add((days - 1).days()).min(to)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::civil::date;
+
+    #[test]
+    fn windows_cover_the_range_without_overlap() {
+        let day = |d| date(2026, 1, d);
+        for (from, to, days, expected) in [
+            (1, 1, 10, vec![(1, 1)]),
+            (1, 10, 10, vec![(1, 10)]),
+            (1, 11, 10, vec![(1, 10), (11, 11)]),
+            (1, 30, 10, vec![(1, 10), (11, 20), (21, 30)]),
+        ] {
+            let expected: Vec<_> = expected.iter().map(|&(a, b)| (day(a), day(b))).collect();
+            assert_eq!(windows((day(from), day(to)), days), expected);
+        }
+        let leap_year = (date(2028, 1, 1), date(2028, 12, 31));
+        assert_eq!(windows(leap_year, 365).len(), 2);
     }
 }

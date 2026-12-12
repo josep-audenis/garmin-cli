@@ -26,6 +26,9 @@ pub enum Command {
     /// Work with your activities
     #[command(subcommand)]
     Activities(commands::activities::Command),
+    /// Show daily health data. Without dates, the last 7 days
+    #[command(subcommand)]
+    Health(commands::health::Command),
     /// Send a GET request to Garmin's Personal API and print the response
     Api(commands::api::Args),
 }

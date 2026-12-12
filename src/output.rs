@@ -29,9 +29,27 @@ enum Format {
 /// A column of the table and plain formats. Put free text last: it is not padded, so its display
 /// width does not matter.
 pub struct Column<T> {
-    pub header: &'static str,
-    pub align_right: bool,
-    pub cell: fn(&T) -> Option<String>,
+    header: &'static str,
+    align_right: bool,
+    cell: fn(&T) -> Option<String>,
+}
+
+impl<T> Column<T> {
+    pub const fn left(header: &'static str, cell: fn(&T) -> Option<String>) -> Self {
+        Self {
+            header,
+            align_right: false,
+            cell,
+        }
+    }
+
+    pub const fn right(header: &'static str, cell: fn(&T) -> Option<String>) -> Self {
+        Self {
+            header,
+            align_right: true,
+            cell,
+        }
+    }
 }
 
 impl Args {
@@ -152,6 +170,13 @@ fn lines(rows: Vec<Vec<String>>, line: impl Fn(&[String]) -> String) -> Vec<u8> 
     text.into_bytes()
 }
 
+/// Hours, minutes and seconds, as in 1:02:03.
+pub fn clock(seconds: f64) -> String {
+    let seconds = seconds.round() as u64;
+    let (hours, minutes) = (seconds / 3600, seconds / 60 % 60);
+    format!("{hours}:{minutes:02}:{:02}", seconds % 60)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,5 +255,12 @@ mod tests {
             assert_eq!(text(format, &[]), "");
         }
         assert_eq!(text(Format::Json, &[]), "[]\n");
+    }
+
+    #[test]
+    fn durations_round_to_seconds() {
+        assert_eq!(clock(59.6), "0:01:00");
+        assert_eq!(clock(3723.0), "1:02:03");
+        assert_eq!(clock(90000.0), "25:00:00");
     }
 }
