@@ -27,7 +27,7 @@ use state::{State, StateDir, Token};
 
 pub const KEY_PAGE: &str = "https://connect.garmin.com/app/settings/personalApiToken";
 pub const GLOBAL_HOST: &str = "https://personal.connectapi.garmin.com";
-const CHINA_HOST: &str = "https://personal.connectapi.garmin.cn";
+pub const CHINA_HOST: &str = "https://personal.connectapi.garmin.cn";
 const TOKEN_PATH: &str = "/personalapitoken-service/personal-api/personal-api-key/token";
 
 const MAX_BODY_BYTES: u64 = 100 * 1024 * 1024;

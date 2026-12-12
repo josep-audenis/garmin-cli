@@ -6,6 +6,7 @@ use crate::{
     dates::{self, millis_with_offset},
     error::Error,
     output::{self, Column, clock},
+    units::Units,
 };
 
 /// Each command prints one line per day, oldest first. Without dates, the last 7 days.
@@ -35,30 +36,31 @@ pub struct Args {
     output: output::Args,
 }
 
-pub fn run(client: &Client, command: &Command) -> Result<(), Error> {
+pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error> {
     match command {
-        Command::Summary(args) => daily(client, args, Summary::from, &SUMMARY),
-        Command::RestingHr(args) => daily(client, args, RestingHr::from, &RESTING_HR),
-        Command::Stress(args) => daily(client, args, Stress::from, &STRESS),
-        Command::BodyBattery(args) => daily(client, args, BodyBattery::from, &BODY_BATTERY),
-        Command::Steps(args) => daily(client, args, Steps::from, &STEPS),
+        Command::Summary(args) => daily(client, units, args, Summary::from, &SUMMARY),
+        Command::RestingHr(args) => daily(client, units, args, RestingHr::from, &RESTING_HR),
+        Command::Stress(args) => daily(client, units, args, Stress::from, &STRESS),
+        Command::BodyBattery(args) => daily(client, units, args, BodyBattery::from, &BODY_BATTERY),
+        Command::Steps(args) => daily(client, units, args, Steps::from, &STEPS),
         Command::Sleep(args) => {
             let mut nights = client.sleep(args.dates.range_or_week()?)?;
             nights.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
             let nights: Vec<_> = nights.into_iter().map(Sleep::from).collect();
-            output::print(&args.output, &nights, &SLEEP)
+            output::print(&args.output, units, &nights, &SLEEP)
         }
         Command::Hrv(args) => {
             let mut nights = client.hrv(args.dates.range_or_week()?)?;
             nights.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
             let nights: Vec<_> = nights.into_iter().map(Hrv::from).collect();
-            output::print(&args.output, &nights, &HRV)
+            output::print(&args.output, units, &nights, &HRV)
         }
     }
 }
 
 fn daily<T: Serialize>(
     client: &Client,
+    units: Units,
     args: &Args,
     row: fn(models::DailySummary) -> T,
     columns: &[Column<T>],
@@ -66,7 +68,7 @@ fn daily<T: Serialize>(
     let mut days = client.daily_summaries(args.dates.range_or_week()?)?;
     days.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
     let rows: Vec<T> = days.into_iter().map(row).collect();
-    output::print(&args.output, &rows, columns)
+    output::print(&args.output, units, &rows, columns)
 }
 
 // The fields of these structs are the public contract of `--json` and `--csv`. Adding one is fine,
@@ -112,7 +114,7 @@ impl From<models::DailySummary> for Summary {
 const SUMMARY: [Column<Summary>; 8] = [
     Column::left("DATE", |d| d.date.clone()),
     Column::right("STEPS", |d| text(&d.steps)),
-    Column::right("KM", |d| km(d.distance_m)),
+    Column::distance(|d| d.distance_m),
     Column::right("KCAL", |d| text(&d.calories_kcal)),
     Column::right("RESTING HR", |d| text(&d.resting_hr_bpm)),
     Column::right("STRESS", |d| text(&d.avg_stress)),
@@ -144,7 +146,7 @@ const STEPS: [Column<Steps>; 4] = [
     Column::left("DATE", |d| d.date.clone()),
     Column::right("STEPS", |d| text(&d.steps)),
     Column::right("GOAL", |d| text(&d.steps_goal)),
-    Column::right("KM", |d| km(d.distance_m)),
+    Column::distance(|d| d.distance_m),
 ];
 
 #[derive(Serialize)]
@@ -325,10 +327,6 @@ const HRV: [Column<Hrv>; 6] = [
 
 fn text(number: &Option<Number>) -> Option<String> {
     number.as_ref().map(Number::to_string)
-}
-
-fn km(meters: Option<f64>) -> Option<String> {
-    meters.map(|meters| format!("{:.2}", meters / 1000.0))
 }
 
 /// 23:10 from 2026-12-12T23:10:00+01:00.

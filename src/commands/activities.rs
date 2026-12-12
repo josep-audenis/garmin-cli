@@ -6,6 +6,7 @@ use crate::{
     dates::{self, with_offset},
     error::Error,
     output::{self, Column, clock},
+    units::Units,
 };
 
 #[derive(Debug, clap::Subcommand)]
@@ -35,7 +36,7 @@ pub enum Command {
     },
 }
 
-pub fn run(client: &Client, command: &Command) -> Result<(), Error> {
+pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error> {
     match command {
         Command::List {
             dates,
@@ -55,10 +56,10 @@ pub fn run(client: &Client, command: &Command) -> Result<(), Error> {
                 limit,
             })?;
             let activities: Vec<_> = activities.into_iter().map(Activity::from).collect();
-            output::print(output, &activities, &COLUMNS)
+            output::print(output, units, &activities, &COLUMNS)
         }
         Command::Get { id, output } => match client.activity(*id)? {
-            Some(activity) => output::print_one(output, &Detail::from(activity), &DETAIL),
+            Some(activity) => output::print_one(output, units, &Detail::from(activity), &DETAIL),
             None => {
                 eprintln!("No data.");
                 Ok(())
@@ -112,7 +113,7 @@ const COLUMNS: [Column<Activity>; 8] = [
         Some(a.start_time.as_ref()?.get(..16)?.replace('T', " "))
     }),
     Column::left("SPORT", |a| a.sport.clone()),
-    Column::right("KM", |a| a.distance_m.map(|m| format!("{:.2}", m / 1000.0))),
+    Column::distance(|a| a.distance_m),
     Column::right("TIME", |a| a.duration_s.map(clock)),
     Column::right("AVG HR", |a| a.avg_hr_bpm.map(|hr| format!("{hr:.0}"))),
     Column::right("LOAD", |a| a.training_load.map(|load| format!("{load:.0}"))),
@@ -189,16 +190,14 @@ const DETAIL: [Column<Detail>; 23] = [
     Column::left("Sport", |a| a.sport.clone()),
     Column::left("Location", |a| a.location.clone()),
     Column::left("Start", |a| a.start_time.clone()),
-    Column::left("Distance", |a| {
-        a.distance_m.map(|m| format!("{:.2} km", m / 1000.0))
-    }),
+    Column::measure("Distance", |a| a.distance_m, Units::distance_with_unit),
     Column::left("Time", |a| a.duration_s.map(clock)),
     Column::left("Moving time", |a| a.moving_duration_s.map(clock)),
     Column::left("Elapsed time", |a| a.elapsed_duration_s.map(clock)),
-    Column::left("Elevation gain", |a| whole(a.elevation_gain_m, "m")),
-    Column::left("Elevation loss", |a| whole(a.elevation_loss_m, "m")),
-    Column::left("Avg speed", |a| a.avg_speed_mps.map(speed)),
-    Column::left("Max speed", |a| a.max_speed_mps.map(speed)),
+    Column::measure("Elevation gain", |a| a.elevation_gain_m, Units::elevation),
+    Column::measure("Elevation loss", |a| a.elevation_loss_m, Units::elevation),
+    Column::measure("Avg speed", |a| a.avg_speed_mps, Units::speed),
+    Column::measure("Max speed", |a| a.max_speed_mps, Units::speed),
     Column::left("Avg heart rate", |a| whole(a.avg_hr_bpm, "bpm")),
     Column::left("Max heart rate", |a| whole(a.max_hr_bpm, "bpm")),
     Column::left("Avg cadence", |a| {
@@ -222,26 +221,4 @@ const DETAIL: [Column<Detail>; 23] = [
 
 fn whole(value: Option<f64>, unit: &str) -> Option<String> {
     value.map(|value| format!("{value:.0} {unit}"))
-}
-
-/// Speed and, for runners, the same as pace: 10.0 km/h (6:00 /km).
-fn speed(mps: f64) -> String {
-    let speed = format!("{:.1} km/h", mps * 3.6);
-    if mps <= 0.0 {
-        return speed;
-    }
-    let pace = (1000.0 / mps).round() as u64;
-    format!("{speed} ({}:{:02} /km)", pace / 60, pace % 60)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn speeds_have_a_pace() {
-        assert_eq!(speed(10.0 / 3.6), "10.0 km/h (6:00 /km)");
-        assert_eq!(speed(2.7789), "10.0 km/h (6:00 /km)");
-        assert_eq!(speed(0.0), "0.0 km/h");
-    }
 }
