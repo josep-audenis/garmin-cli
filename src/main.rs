@@ -1,10 +1,12 @@
 mod api;
 mod cli;
 mod commands;
+mod config;
 mod credentials;
 mod dates;
 mod error;
 mod output;
+mod units;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
@@ -13,7 +15,9 @@ use etcetera::BaseStrategy;
 
 use api::{Client, Secret};
 use cli::{Cli, Command};
+use config::Config;
 use error::Error;
+use units::Units;
 
 fn main() -> ExitCode {
     let Err(error) = run(&Cli::parse()) else {
@@ -27,16 +31,23 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: &Cli) -> Result<(), Error> {
+    let config = Config::load()?;
     let context = Context {
         base_url: env::var("GARMIN_PERSONAL_API_BASE_URL")
-            .unwrap_or_else(|_| api::GLOBAL_HOST.into()),
+            .unwrap_or_else(|_| config.region.host().into()),
         state_dir: state_dir()?,
+        units: config.units,
         verbose: cli.verbose,
     };
     match &cli.command {
         Command::Auth(command) => commands::auth::run(&context, command),
-        Command::Activities(command) => commands::activities::run(&context.connect()?, command),
-        Command::Health(command) => commands::health::run(&context.connect()?, command),
+        Command::Activities(command) => {
+            commands::activities::run(&context.connect()?, context.units, command)
+        }
+        Command::Health(command) => {
+            commands::health::run(&context.connect()?, context.units, command)
+        }
+        Command::Config(command) => commands::config::run(config, command),
         Command::Api(args) => commands::api::run(&context.connect()?, args),
     }
 }
@@ -44,6 +55,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
 struct Context {
     base_url: String,
     state_dir: PathBuf,
+    units: Units,
     verbose: bool,
 }
 

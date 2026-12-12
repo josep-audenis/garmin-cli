@@ -2,7 +2,7 @@ use std::io::{self, IsTerminal, Write};
 
 use serde::Serialize;
 
-use crate::error::Error;
+use crate::{error::Error, units::Units};
 
 #[derive(Debug, clap::Args)]
 #[group(id = "format", multiple = false)]
@@ -31,7 +31,15 @@ enum Format {
 pub struct Column<T> {
     header: &'static str,
     align_right: bool,
-    cell: fn(&T) -> Option<String>,
+    cell: Cell<T>,
+}
+
+enum Cell<T> {
+    Text(fn(&T) -> Option<String>),
+    /// A metric value, and how to show it in the user's units.
+    Measure(fn(&T) -> Option<f64>, fn(Units, f64) -> String),
+    /// Metres, shown under a header that names the unit.
+    Distance(fn(&T) -> Option<f64>),
 }
 
 impl<T> Column<T> {
@@ -39,7 +47,7 @@ impl<T> Column<T> {
         Self {
             header,
             align_right: false,
-            cell,
+            cell: Cell::Text(cell),
         }
     }
 
@@ -47,7 +55,44 @@ impl<T> Column<T> {
         Self {
             header,
             align_right: true,
-            cell,
+            cell: Cell::Text(cell),
+        }
+    }
+
+    /// A value that is shown with its unit.
+    pub const fn measure(
+        header: &'static str,
+        value: fn(&T) -> Option<f64>,
+        show: fn(Units, f64) -> String,
+    ) -> Self {
+        Self {
+            header,
+            align_right: false,
+            cell: Cell::Measure(value, show),
+        }
+    }
+
+    /// A distance in metres. The header is KM or MI.
+    pub const fn distance(value: fn(&T) -> Option<f64>) -> Self {
+        Self {
+            header: "KM",
+            align_right: true,
+            cell: Cell::Distance(value),
+        }
+    }
+
+    fn header(&self, units: Units) -> &'static str {
+        match (&self.cell, units) {
+            (Cell::Distance(_), Units::Imperial) => "MI",
+            _ => self.header,
+        }
+    }
+
+    fn cell(&self, row: &T, units: Units) -> Option<String> {
+        match self.cell {
+            Cell::Text(cell) => cell(row),
+            Cell::Measure(value, show) => value(row).map(|value| show(units, value)),
+            Cell::Distance(value) => value(row).map(|value| units.distance(value)),
         }
     }
 }
@@ -65,16 +110,26 @@ impl Args {
 }
 
 /// JSON and CSV print the fields of `T`, which are a public contract. The others print `columns`.
-pub fn print<T: Serialize>(args: &Args, rows: &[T], columns: &[Column<T>]) -> Result<(), Error> {
+pub fn print<T: Serialize>(
+    args: &Args,
+    units: Units,
+    rows: &[T],
+    columns: &[Column<T>],
+) -> Result<(), Error> {
     if rows.is_empty() {
         eprintln!("No data.");
     }
-    write(&render(args.format(), rows, columns)?)
+    write(&render(args.format(), units, rows, columns)?)
 }
 
 /// Like [`print`], but JSON is an object, and the table and plain formats have a line per column.
-pub fn print_one<T: Serialize>(args: &Args, row: &T, columns: &[Column<T>]) -> Result<(), Error> {
-    write(&render_one(args.format(), row, columns)?)
+pub fn print_one<T: Serialize>(
+    args: &Args,
+    units: Units,
+    row: &T,
+    columns: &[Column<T>],
+) -> Result<(), Error> {
+    write(&render_one(args.format(), units, row, columns)?)
 }
 
 fn write(bytes: &[u8]) -> Result<(), Error> {
@@ -85,15 +140,16 @@ fn write(bytes: &[u8]) -> Result<(), Error> {
 
 fn render_one<T: Serialize>(
     format: Format,
+    units: Units,
     row: &T,
     columns: &[Column<T>],
 ) -> Result<Vec<u8>, io::Error> {
     let rows = std::slice::from_ref(row);
-    let headers = columns.iter().map(|column| column.header);
-    let pairs = headers.zip(cells(rows, columns, "").into_iter().flatten());
+    let headers = columns.iter().map(|column| column.header(units));
+    let pairs = headers.zip(cells(units, rows, columns, "").into_iter().flatten());
     let text: String = match format {
         Format::Json => serde_json::to_string_pretty(row)? + "\n",
-        Format::Csv => return render(format, rows, columns),
+        Format::Csv => return render(format, units, rows, columns),
         Format::Plain => pairs
             .map(|(header, cell)| format!("{header}\t{cell}\n"))
             .collect(),
@@ -110,6 +166,7 @@ fn render_one<T: Serialize>(
 
 fn render<T: Serialize>(
     format: Format,
+    units: Units,
     rows: &[T],
     columns: &[Column<T>],
 ) -> Result<Vec<u8>, io::Error> {
@@ -126,11 +183,11 @@ fn render<T: Serialize>(
             }
             out.into_inner().map_err(|e| e.into_error())
         }
-        Format::Plain => Ok(lines(cells(rows, columns, ""), |row| row.join("\t"))),
+        Format::Plain => Ok(lines(cells(units, rows, columns, ""), |row| row.join("\t"))),
         Format::Table if rows.is_empty() => Ok(Vec::new()),
         Format::Table => {
-            let mut table = vec![columns.iter().map(|c| c.header.to_owned()).collect()];
-            table.extend(cells(rows, columns, "-"));
+            let mut table = vec![columns.iter().map(|c| c.header(units).to_owned()).collect()];
+            table.extend(cells(units, rows, columns, "-"));
             let width = |i: usize| {
                 table
                     .iter()
@@ -155,8 +212,8 @@ fn render<T: Serialize>(
 }
 
 /// Without control characters, which could break the columns or the terminal.
-fn cells<T>(rows: &[T], columns: &[Column<T>], missing: &str) -> Vec<Vec<String>> {
-    let cell = |row: &T, column: &Column<T>| match (column.cell)(row) {
+fn cells<T>(units: Units, rows: &[T], columns: &[Column<T>], missing: &str) -> Vec<Vec<String>> {
+    let cell = |row: &T, column: &Column<T>| match column.cell(row, units) {
         Some(text) => text.replace(|c: char| c.is_control(), " "),
         None => missing.to_owned(),
     };
@@ -188,20 +245,12 @@ mod tests {
     }
 
     const COLUMNS: [Column<Row>; 2] = [
-        Column {
-            header: "KM",
-            align_right: true,
-            cell: |row| row.distance_m.map(|m| format!("{:.1}", m / 1000.0)),
-        },
-        Column {
-            header: "NAME",
-            align_right: false,
-            cell: |row| Some(row.name.into()),
-        },
+        Column::distance(|row| row.distance_m),
+        Column::left("NAME", |row| Some(row.name.into())),
     ];
 
     fn text(format: Format, rows: &[Row]) -> String {
-        String::from_utf8(render(format, rows, &COLUMNS).unwrap()).unwrap()
+        String::from_utf8(render(format, Units::Metric, rows, &COLUMNS).unwrap()).unwrap()
     }
 
     #[test]
@@ -218,12 +267,14 @@ mod tests {
         ];
         assert_eq!(
             text(Format::Table, &rows),
-            "  KM  NAME\n10.5  Run, \"easy\"\n   -  a b [31m\n"
+            "   KM  NAME\n10.50  Run, \"easy\"\n    -  a b [31m\n"
         );
         assert_eq!(
             text(Format::Plain, &rows),
-            "10.5\tRun, \"easy\"\n\ta b [31m\n"
+            "10.50\tRun, \"easy\"\n\ta b [31m\n"
         );
+        let imperial = render(Format::Table, Units::Imperial, &rows[..1], &COLUMNS).unwrap();
+        assert_eq!(imperial, b"  MI  NAME\n6.52  Run, \"easy\"\n");
         assert_eq!(
             text(Format::Csv, &rows),
             "distance_m,name\n10500.0,\"Run, \"\"easy\"\"\"\n,a\tb\x1b[31m\n"
@@ -239,7 +290,9 @@ mod tests {
             distance_m: None,
             name: "a\tb",
         };
-        let text = |format| String::from_utf8(render_one(format, &row, &COLUMNS).unwrap()).unwrap();
+        let text = |format| {
+            String::from_utf8(render_one(format, Units::Metric, &row, &COLUMNS).unwrap()).unwrap()
+        };
         assert_eq!(text(Format::Table), "NAME  a b\n");
         assert_eq!(text(Format::Plain), "KM\t\nNAME\ta b\n");
         assert_eq!(text(Format::Csv), "distance_m,name\n,a\tb\n");
