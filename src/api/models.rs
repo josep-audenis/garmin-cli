@@ -28,6 +28,17 @@ pub struct Activity {
     /// Kilocalories.
     pub calories: Option<f64>,
     pub activity_training_load: Option<f64>,
+    /// Seconds in each heart rate zone, as the zones were set when the activity was recorded.
+    #[serde(rename = "hrTimeInZone_1")]
+    pub hr_time_in_zone_1: Option<f64>,
+    #[serde(rename = "hrTimeInZone_2")]
+    pub hr_time_in_zone_2: Option<f64>,
+    #[serde(rename = "hrTimeInZone_3")]
+    pub hr_time_in_zone_3: Option<f64>,
+    #[serde(rename = "hrTimeInZone_4")]
+    pub hr_time_in_zone_4: Option<f64>,
+    #[serde(rename = "hrTimeInZone_5")]
+    pub hr_time_in_zone_5: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]

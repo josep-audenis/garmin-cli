@@ -29,6 +29,9 @@ pub enum Command {
     /// Show daily health data. Without dates, the last 7 days
     #[command(subcommand)]
     Health(commands::health::Command),
+    /// Totals, heart rate zones and load, from your activities
+    #[command(subcommand)]
+    Training(commands::training::Command),
     /// Show or change settings: units and region
     #[command(subcommand)]
     Config(commands::config::Command),
