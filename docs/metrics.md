@@ -8,7 +8,7 @@ All of them come from one list of activities, so they cost few requests.
 
 - **Day.** An activity belongs to the day it started, in the local time of the activity.
 - **Missing values.** A value Garmin does not send adds nothing to a total. An activity with no distance still counts as an activity.
-- **Sport.** Garmin's activity type, such as `running` or `trail_running`. Types are not merged: a trail run is not counted as a run.
+- **Sport.** Garmin's activity type, such as `running` or `trail_running`. By default each type is separate: a trail run is not counted as a run. With `training summary --main-sports`, each type is counted as its main sport, as Garmin's list of activity types gives it, so `trail_running` and `treadmill_running` count as `running`. Types missing from that list stay as they are.
 
 ## Volume: `training summary` and `training volume`
 

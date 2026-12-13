@@ -196,3 +196,50 @@ fn no_data_is_a_success() {
     );
     assert_eq!(training(&garmin, &["zones", "--json"]), "[]\n");
 }
+
+#[test]
+fn summary_can_count_sub_sports_as_their_main_sport() {
+    let activities = r#"[
+      {"activityId": 3, "activityType": {"typeKey": "made_up_sport"}, "duration": 600},
+      {"activityId": 2, "activityType": {"typeKey": "treadmill_running"}, "duration": 1800},
+      {"activityId": 1, "activityType": {"typeKey": "running"}, "duration": 3600}
+    ]"#;
+    let types = r#"[
+      {"key": "running", "parent": null},
+      {"key": "treadmill_running", "parent": "running"},
+      {"key": "cycling"}
+    ]"#;
+    let replies = vec![
+        token("a", 86400),
+        reply(200, activities),
+        reply(200, activities),
+        reply(200, types),
+    ];
+    let garmin = Garmin::new("training-main-sports", replies);
+    let row = |line: &str| line.split(',').take(2).collect::<Vec<_>>().join(",");
+    let sports = |args: &[&str]| -> Vec<String> {
+        training(&garmin, args).lines().skip(1).map(row).collect()
+    };
+
+    assert_eq!(
+        sports(&["summary", "--csv"]),
+        ["running,1", "treadmill_running,1", "made_up_sport,1"]
+    );
+    assert_eq!(garmin.count(), 2);
+
+    assert_eq!(
+        sports(&["summary", "--csv", "--main-sports"]),
+        ["running,2", "made_up_sport,1"]
+    );
+    assert_eq!(garmin.count(), 4);
+    let types_request = garmin.request_lines().pop().unwrap();
+    assert!(types_request.contains("/activity-service/activity/activityTypes/simple"));
+
+    // Without activities, the types are not needed.
+    let garmin = self::garmin("training-main-sports-empty", "[]");
+    assert_eq!(
+        training(&garmin, &["summary", "--main-sports", "--json"]),
+        "[]\n"
+    );
+    assert_eq!(garmin.count(), 2);
+}

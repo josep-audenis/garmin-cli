@@ -5,6 +5,7 @@ Names and units of JSON and CSV fields do not change within a major version. Bef
 ## Unreleased
 
 - `garmin training`: totals per sport, week or month, time in heart rate zones, and Garmin's training load with 7-day and 28-day averages. Each computed number is defined in `docs/metrics.md`.
+- `garmin training summary --main-sports` counts sub-sports, such as `treadmill_running`, as their main sport.
 
 ## 0.1.0
 

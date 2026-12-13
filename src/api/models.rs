@@ -102,6 +102,15 @@ pub struct ActivityType {
     pub type_key: Option<String>,
 }
 
+/// One entry of Garmin's list of activity types.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SimpleActivityType {
+    pub key: Option<String>,
+    /// The key of the main sport. `None` for a main sport.
+    pub parent: Option<String>,
+}
+
 /// One day. Numbers stay as Garmin sends them, whole or not.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

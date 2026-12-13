@@ -1,6 +1,6 @@
 //! Numbers computed here from the activity list. Each is defined in docs/metrics.md.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use jiff::{ToSpan, civil::Date};
 use serde::Serialize;
@@ -16,7 +16,13 @@ use crate::{
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
     /// Totals per sport, most time first. Without dates, the last 28 days
-    Summary(Args),
+    Summary {
+        #[command(flatten)]
+        args: Args,
+        /// Count each sub-sport, such as treadmill_running, as its main sport. One more request
+        #[arg(long)]
+        main_sports: bool,
+    },
     /// Totals per week or month. Without dates, the last 12 weeks
     Volume {
         #[command(flatten)]
@@ -47,9 +53,19 @@ pub enum Period {
 
 pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error> {
     match command {
-        Command::Summary(args) => {
+        Command::Summary { args, main_sports } => {
             let range = args.dates.range_or_last(28)?;
-            let rows = summary(&activities(client, range)?);
+            let activities = activities(client, range)?;
+            let types = if *main_sports && !activities.is_empty() {
+                client.activity_types()?
+            } else {
+                Vec::new()
+            };
+            let main: HashMap<&str, &str> = types
+                .iter()
+                .filter_map(|t| Some((t.key.as_deref()?, t.parent.as_deref()?)))
+                .collect();
+            let rows = summary(&activities, &main);
             output::print(&args.output, units, &rows, &SUMMARY)
         }
         Command::Volume { args, by } => {
@@ -137,13 +153,15 @@ struct Sport {
     training_load: f64,
 }
 
-fn summary(activities: &[Activity]) -> Vec<Sport> {
+/// `main` maps a sub-sport to its main sport. Sports not in it stay as they are.
+fn summary(activities: &[Activity], main: &HashMap<&str, &str>) -> Vec<Sport> {
     let mut sports: BTreeMap<Option<&str>, Totals> = BTreeMap::new();
     for activity in activities {
         let sport = activity
             .activity_type
             .as_ref()
-            .and_then(|t| t.type_key.as_deref());
+            .and_then(|t| t.type_key.as_deref())
+            .map(|key| main.get(key).copied().unwrap_or(key));
         sports.entry(sport).or_default().add(activity);
     }
     let mut rows: Vec<Sport> = sports
