@@ -5,7 +5,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 
 use super::{
     Client, Error,
-    models::{Activity, ActivityDetail, DailySummary, Hrv, Sleep},
+    models::{Activity, ActivityDetail, DailySummary, Hrv, SimpleActivityType, Sleep},
 };
 
 /// The documented default, and the largest size known to work.
@@ -89,6 +89,12 @@ impl Client {
                 return Ok(activities);
             }
         }
+    }
+
+    /// Every activity type Garmin knows, with its main sport.
+    pub fn activity_types(&self) -> Result<Vec<SimpleActivityType>, Error> {
+        let path = "/activity-service/activity/activityTypes/simple";
+        Ok(self.get_json(path, &[])?.unwrap_or_default())
     }
 
     pub fn activity(&self, id: u64) -> Result<Option<ActivityDetail>, Error> {

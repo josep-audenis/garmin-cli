@@ -71,6 +71,7 @@ garmin health resting-hr --last 1y
 garmin health hrv | stress | body-battery | steps
 
 garmin training summary                     # per sport, the last 28 days
+garmin training summary --main-sports       # trail and treadmill runs count as running
 garmin training volume --last 1y --by month
 garmin training zones | load
 
