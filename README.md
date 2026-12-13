@@ -70,6 +70,10 @@ garmin health sleep --last 90d
 garmin health resting-hr --last 1y
 garmin health hrv | stress | body-battery | steps
 
+garmin training summary                     # per sport, the last 28 days
+garmin training volume --last 1y --by month
+garmin training zones | load
+
 garmin config set units imperial
 ```
 
@@ -111,7 +115,7 @@ Garmin's Personal API does not include training readiness, training status, race
 
 The China region can be selected with `garmin config set region china`, but nobody has tested it yet. If you have an account there, please [say how it goes](https://github.com/josep-audenis/garmin-cli/issues).
 
-The numbers come from Garmin. They are not medical advice.
+The numbers come from Garmin, except the totals and averages of `garmin training`, which this tool computes. [docs/metrics.md](docs/metrics.md) defines each of them. None of them are medical advice.
 
 ## Development
 

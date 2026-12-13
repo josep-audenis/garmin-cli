@@ -44,13 +44,13 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
         Command::BodyBattery(args) => daily(client, units, args, BodyBattery::from, &BODY_BATTERY),
         Command::Steps(args) => daily(client, units, args, Steps::from, &STEPS),
         Command::Sleep(args) => {
-            let mut nights = client.sleep(args.dates.range_or_week()?)?;
+            let mut nights = client.sleep(args.dates.range_or_last(7)?)?;
             nights.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
             let nights: Vec<_> = nights.into_iter().map(Sleep::from).collect();
             output::print(&args.output, units, &nights, &SLEEP)
         }
         Command::Hrv(args) => {
-            let mut nights = client.hrv(args.dates.range_or_week()?)?;
+            let mut nights = client.hrv(args.dates.range_or_last(7)?)?;
             nights.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
             let nights: Vec<_> = nights.into_iter().map(Hrv::from).collect();
             output::print(&args.output, units, &nights, &HRV)
@@ -65,7 +65,7 @@ fn daily<T: Serialize>(
     row: fn(models::DailySummary) -> T,
     columns: &[Column<T>],
 ) -> Result<(), Error> {
-    let mut days = client.daily_summaries(args.dates.range_or_week()?)?;
+    let mut days = client.daily_summaries(args.dates.range_or_last(7)?)?;
     days.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
     let rows: Vec<T> = days.into_iter().map(row).collect();
     output::print(&args.output, units, &rows, columns)

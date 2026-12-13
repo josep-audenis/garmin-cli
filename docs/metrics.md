@@ -1,0 +1,65 @@
+# Metrics
+
+`garmin training` computes some numbers itself from Garmin's activity list. They are calculated by this tool, not by Garmin, and Garmin Connect may show different numbers for similar ideas. They describe what you recorded. They are not medical or training advice.
+
+All of them come from one list of activities, so they cost few requests.
+
+## Common rules
+
+- **Day.** An activity belongs to the day it started, in the local time of the activity.
+- **Missing values.** A value Garmin does not send adds nothing to a total. An activity with no distance still counts as an activity.
+- **Sport.** Garmin's activity type, such as `running` or `trail_running`. Types are not merged: a trail run is not counted as a run.
+
+## Volume: `training summary` and `training volume`
+
+For each sport (`summary`) or each period (`volume`):
+
+| Field | Definition |
+| --- | --- |
+| `activities` | Number of activities |
+| `distance_m` | Sum of `distance` |
+| `duration_s` | Sum of `duration` |
+| `elevation_gain_m` | Sum of `elevationGain` |
+| `training_load` | Sum of `activityTrainingLoad` |
+
+Source: the fields of the activity list in Garmin's Personal API.
+
+A week starts on Monday. `volume` begins with the week or month that contains the first day of the range, so its first period can include days before that day. Periods without activities are listed with zeros.
+
+Example: a 10 km run and a 30 km ride in the week of Monday 2 March 2026 give `2026-03-02` with 2 activities and 40,000 m.
+
+## Time in heart rate zones: `training zones`
+
+| Field | Definition |
+| --- | --- |
+| `duration_s` | Sum of `hrTimeInZone_N` over the activities, for zones 1 to 5 |
+| `share_pct` | `duration_s` divided by the time in all five zones, times 100 |
+
+Source: Garmin's `hrTimeInZone_1` to `hrTimeInZone_5`, the seconds in each zone.
+
+Limits:
+
+- Each activity uses the zones that were set when it was recorded. If you changed your zones, old and new activities are not directly comparable.
+- Time below zone 1, and activities without heart rate, are not included.
+
+Example: 1,400, 3,000, 3,000, 500 and 100 seconds give shares of 17.5, 37.5, 37.5, 6.25 and 1.25 percent.
+
+## Load averages: `training load`
+
+| Field | Definition |
+| --- | --- |
+| `training_load` | Sum of Garmin's `activityTrainingLoad` for the activities that started that day. 0 on a day without activities |
+| `load_7d_avg` | Sum of `training_load` over the day and the 6 days before it, divided by 7 |
+| `load_28d_avg` | Sum of `training_load` over the day and the 27 days before it, divided by 28 |
+
+Garmin does not document how it computes `activityTrainingLoad`. The averages are plain rolling averages. They are not Garmin's acute load, chronic load or training status, which Garmin computes differently.
+
+Source: the 7-day and 28-day rolling averages follow the acute and chronic workload windows used by Hulin et al. ([2014](https://doi.org/10.1136/bjsports-2013-092524)) and Gabbett ([2016](https://doi.org/10.1136/bjsports-2015-095788)).
+
+Limits:
+
+- Days before your first recorded activity count as 0, so the 28-day average is low for your first four weeks.
+- Today is not over, so its numbers can still grow.
+- The ratio of the two averages has been proposed as a predictor of injury. That use is disputed ([Impellizzeri et al., 2020](https://doi.org/10.1123/ijspp.2019-0864)), so this tool does not show the ratio or make any prediction.
+
+Example: a load of 100 on 2 March and 80 on 4 March 2026, and nothing else, give these values for 10 March: a load of 0, a 7-day average of 80 / 7 = 11.43, and a 28-day average of 180 / 28 = 6.43.

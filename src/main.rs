@@ -47,6 +47,9 @@ fn run(cli: &Cli) -> Result<(), Error> {
         Command::Health(command) => {
             commands::health::run(&context.connect()?, context.units, command)
         }
+        Command::Training(command) => {
+            commands::training::run(&context.connect()?, context.units, command)
+        }
         Command::Config(command) => commands::config::run(config, command),
         Command::Api(args) => commands::api::run(&context.connect()?, args),
     }

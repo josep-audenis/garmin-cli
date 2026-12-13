@@ -28,11 +28,11 @@ impl Args {
         self.range_at(ZonedDateTime::now().date())
     }
 
-    /// Like [`Args::range`], with the last 7 days as the default.
-    pub fn range_or_week(&self) -> Result<(Date, Date), Error> {
+    /// Like [`Args::range`], with the last `days` days as the default.
+    pub fn range_or_last(&self, days: i64) -> Result<(Date, Date), Error> {
         let today = ZonedDateTime::now().date();
         let range = self.range_at(today)?;
-        Ok(range.unwrap_or((today.saturating_sub(6.days()), today)))
+        Ok(range.unwrap_or((today.saturating_sub((days - 1).days()), today)))
     }
 
     fn range_at(&self, today: Date) -> Result<Option<(Date, Date)>, Error> {

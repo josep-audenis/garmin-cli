@@ -2,6 +2,10 @@
 
 Names and units of JSON and CSV fields do not change within a major version. Before 1.0, a change to them is listed here.
 
+## Unreleased
+
+- `garmin training`: totals per sport, week or month, time in heart rate zones, and Garmin's training load with 7-day and 28-day averages. Each computed number is defined in `docs/metrics.md`.
+
 ## 0.1.0
 
 The first release.
