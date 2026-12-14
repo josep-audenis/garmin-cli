@@ -140,7 +140,7 @@ garmin activities list --offline --sport running   # read it, with no request an
 
 `--offline` works on `activities list`, `training`, `performance bests` and `vo2max`, and `health` except `heart-rate` and `fitness-age`. It reads only what `sync` stored, and says on stderr which of the days you asked for are missing. `--search` ignores case, which Garmin's own search may not.
 
-If Garmin limits requests, `sync` stops and keeps what it fetched. Run it again later to continue. The files are in `~/.local/share/garmin/store` on Linux and macOS, and `%LOCALAPPDATA%\garmin\store` on Windows. If you log in with another Garmin account, run `garmin store clear` first, or the two histories mix.
+If Garmin limits requests, `sync` stops and keeps what it fetched. Run it again later to continue. If Garmin refuses one kind of data, `sync` keeps the others and exits with 1. The files are in `~/.local/share/garmin/store` on Linux and macOS, and `%LOCALAPPDATA%\garmin\store` on Windows. If you log in with another Garmin account, run `garmin store clear` first, or the two histories mix. `garmin auth logout` does not delete it.
 
 ### In scripts
 
@@ -165,6 +165,8 @@ When the output is piped, the default is tab-separated columns without a header.
 Garmin limits how many requests you can send, but does not say how many. Some users report about 50 in a day, and blocks that last for days.
 
 So this tool sends as few as it can. A year of resting heart rate is one request, and 90 days of sleep is three. If Garmin blocks you, it stops and tells you when to try again. `--verbose` shows each request.
+
+If you look often, run `garmin sync` once a day and add `--offline` to the commands: that is about 6 requests a day, however often you look.
 
 ## What it cannot show
 

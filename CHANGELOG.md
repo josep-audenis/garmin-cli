@@ -6,6 +6,8 @@ Names and units of JSON and CSV fields do not change within a major version. Bef
 
 - `garmin sync` keeps your activities, daily summaries, sleep, HRV, weight and VO2 max on your computer: the last 365 days at first, then only what is new, and older days with `--since`. It resumes after an interruption or a rate limit. `garmin store status` shows what is stored, and `garmin store clear` deletes it.
 - `--offline` on `activities list`, `training`, `performance`, and `health` except `heart-rate` and `fitness-age`, reads what `sync` stored, sends no request and needs no key.
+- `garmin store status --json` and `--csv` have new fields: `kind`, `first_date`, `last_date`, `records` and `synced_at`.
+- A date that is not valid is now reported before a missing key.
 
 ## 0.2.0
 
