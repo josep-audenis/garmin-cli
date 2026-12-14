@@ -39,7 +39,8 @@ pub enum Command {
     /// Weight and body composition, from the last weigh-in of each day. Without dates, the last
     /// 90 days
     Weight(Args),
-    /// Heart rate through one day, every few minutes
+    /// Heart rate through one day, every few minutes. Times use the offset from GMT at the start
+    /// of the day, so on a day the clocks change, those after the change are an hour off
     HeartRate {
         /// The day, as YYYY-MM-DD. The default is today
         #[arg(long, value_name = "DATE")]
@@ -426,7 +427,7 @@ impl From<models::DailySummary> for Spo2 {
 const SPO2: [Column<Spo2>; 3] = [
     Column::left("DATE", |d| d.date.clone()),
     Column::right("AVG %", |d| text(&d.avg_spo2_pct)),
-    Column::right("LOWEST %", |d| text(&d.min_spo2_pct)),
+    Column::right("LOW %", |d| text(&d.min_spo2_pct)),
 ];
 
 #[derive(Serialize)]
@@ -457,7 +458,7 @@ const HYDRATION: [Column<Hydration>; 3] = [
 #[derive(Serialize)]
 struct Sample {
     time: Option<String>,
-    hr_bpm: Option<f64>,
+    hr_bpm: Option<Number>,
 }
 
 fn samples(day: models::DailyHeartRate) -> Vec<Sample> {
@@ -478,10 +479,12 @@ fn samples(day: models::DailyHeartRate) -> Vec<Sample> {
     let shift = parse(&day.start_timestamp_local)
         .zip(parse(&day.start_timestamp_gmt))
         .and_then(|(local, gmt)| i64::try_from(local.duration_since(gmt).as_millis()).ok());
-    let time_of = |millis: f64| {
-        let millis = millis as i64;
+    // shortcut: one offset for the whole day, wrong after a clock change. Garmin sends no time
+    // zone; use one if it ever does.
+    let time_of = |millis: &Number| {
+        let millis = millis.as_i64()?;
         match shift {
-            Some(shift) => millis_with_offset(millis + shift, Some(millis)),
+            Some(shift) => millis_with_offset(millis.checked_add(shift)?, Some(millis)),
             // Without an offset, GMT says so with a Z.
             None => Timestamp::from_millisecond(millis)
                 .ok()
@@ -492,15 +495,15 @@ fn samples(day: models::DailyHeartRate) -> Vec<Sample> {
         .unwrap_or_default()
         .into_iter()
         .map(|row| Sample {
-            time: row.get(time).copied().flatten().and_then(time_of),
-            hr_bpm: row.get(bpm).copied().flatten(),
+            time: row.get(time).and_then(Option::as_ref).and_then(time_of),
+            hr_bpm: row.get(bpm).cloned().flatten(),
         })
         .collect()
 }
 
 const HEART_RATE: [Column<Sample>; 2] = [
     Column::left("TIME", |s| hour(&s.time)),
-    Column::right("HR", |s| s.hr_bpm.map(|hr| format!("{hr:.0}"))),
+    Column::right("HR", |s| text(&s.hr_bpm)),
 ];
 
 #[derive(Serialize)]
@@ -542,38 +545,33 @@ const WEIGHT: [Column<Weight>; 5] = [
 
 #[derive(Serialize)]
 struct FitnessAge {
-    fitness_age: Option<f64>,
-    age: Option<Number>,
-    achievable_fitness_age: Option<f64>,
-    previous_fitness_age: Option<f64>,
-    last_updated: Option<String>,
+    fitness_age_years: Option<f64>,
+    age_years: Option<Number>,
+    achievable_fitness_age_years: Option<f64>,
+    previous_fitness_age_years: Option<f64>,
 }
 
 impl From<models::FitnessAge> for FitnessAge {
     fn from(age: models::FitnessAge) -> Self {
         Self {
-            fitness_age: age.fitness_age,
-            age: age.chronological_age,
-            achievable_fitness_age: age.achievable_fitness_age,
-            previous_fitness_age: age.previous_fitness_age,
-            last_updated: age.last_updated,
+            fitness_age_years: age.fitness_age,
+            age_years: age.chronological_age,
+            achievable_fitness_age_years: age.achievable_fitness_age,
+            previous_fitness_age_years: age.previous_fitness_age,
         }
     }
 }
 
-const FITNESS_AGE: [Column<FitnessAge>; 5] = [
-    Column::right("Fitness Age", |a| {
-        a.fitness_age.map(|age| format!("{age:.1}"))
-    }),
-    Column::right("Age", |a| text(&a.age)),
-    Column::right("Achievable", |a| {
-        a.achievable_fitness_age.map(|age| format!("{age:.1}"))
-    }),
-    Column::right("Previous", |a| {
-        a.previous_fitness_age.map(|age| format!("{age:.1}"))
-    }),
-    Column::left("Updated", |a| a.last_updated.clone()),
+const FITNESS_AGE: [Column<FitnessAge>; 4] = [
+    Column::right("Fitness Age", |a| years(a.fitness_age_years)),
+    Column::right("Age", |a| text(&a.age_years)),
+    Column::right("Achievable", |a| years(a.achievable_fitness_age_years)),
+    Column::right("Previous", |a| years(a.previous_fitness_age_years)),
 ];
+
+fn years(age: Option<f64>) -> Option<String> {
+    age.map(|age| format!("{age:.1}"))
+}
 
 fn text(number: &Option<Number>) -> Option<String> {
     number.as_ref().map(Number::to_string)
