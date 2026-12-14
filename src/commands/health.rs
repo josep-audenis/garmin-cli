@@ -6,7 +6,8 @@ use serde::Serialize;
 use serde_json::Number;
 
 use crate::{
-    api::{Client, models},
+    Context,
+    api::models,
     dates::{self, millis_with_offset},
     error::Error,
     output::{self, Column, clock},
@@ -62,34 +63,43 @@ pub enum Command {
 pub struct Args {
     #[command(flatten)]
     dates: dates::Args,
+    /// Read what garmin sync stored, and send no request
+    #[arg(long)]
+    offline: bool,
     #[command(flatten)]
     output: output::Args,
 }
 
-pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error> {
+pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
+    let units = context.units;
     match command {
-        Command::Summary(args) => daily(client, units, args, Summary::from, &SUMMARY),
-        Command::RestingHr(args) => daily(client, units, args, RestingHr::from, &RESTING_HR),
-        Command::Stress(args) => daily(client, units, args, Stress::from, &STRESS),
-        Command::BodyBattery(args) => daily(client, units, args, BodyBattery::from, &BODY_BATTERY),
-        Command::Steps(args) => daily(client, units, args, Steps::from, &STEPS),
-        Command::Respiration(args) => daily(client, units, args, Respiration::from, &RESPIRATION),
-        Command::Spo2(args) => daily(client, units, args, Spo2::from, &SPO2),
-        Command::Hydration(args) => daily(client, units, args, Hydration::from, &HYDRATION),
+        Command::Summary(args) => daily(context, args, Summary::from, &SUMMARY),
+        Command::RestingHr(args) => daily(context, args, RestingHr::from, &RESTING_HR),
+        Command::Stress(args) => daily(context, args, Stress::from, &STRESS),
+        Command::BodyBattery(args) => daily(context, args, BodyBattery::from, &BODY_BATTERY),
+        Command::Steps(args) => daily(context, args, Steps::from, &STEPS),
+        Command::Respiration(args) => daily(context, args, Respiration::from, &RESPIRATION),
+        Command::Spo2(args) => daily(context, args, Spo2::from, &SPO2),
+        Command::Hydration(args) => daily(context, args, Hydration::from, &HYDRATION),
         Command::Weight(args) => {
-            let mut days = client.weight(args.dates.range_or_last(90)?)?;
+            let range = args.dates.range_or_last(90)?;
+            let mut days = context.source(args.offline)?.weight(range)?;
             days.sort_by(|a, b| a.summary_date.cmp(&b.summary_date));
             let days: Vec<_> = days.into_iter().map(Weight::from).collect();
             output::print(&args.output, units, &days, &WEIGHT)
         }
         Command::HeartRate { date, output } => {
             let date = date.unwrap_or_else(|| ZonedDateTime::now().date());
-            let samples = client.heart_rate(date)?.map(samples).unwrap_or_default();
+            let samples = context
+                .connect()?
+                .heart_rate(date)?
+                .map(samples)
+                .unwrap_or_default();
             output::print(output, units, &samples, &HEART_RATE)
         }
         Command::FitnessAge { date, output } => {
             let date = date.unwrap_or_else(|| ZonedDateTime::now().date());
-            match client.fitness_age(date)? {
+            match context.connect()?.fitness_age(date)? {
                 Some(age) => output::print_one(output, units, &FitnessAge::from(age), &FITNESS_AGE),
                 None => {
                     eprintln!("No data.");
@@ -98,13 +108,15 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
             }
         }
         Command::Sleep(args) => {
-            let mut nights = client.sleep(args.dates.range_or_last(7)?)?;
+            let range = args.dates.range_or_last(7)?;
+            let mut nights = context.source(args.offline)?.sleep(range)?;
             nights.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
             let nights: Vec<_> = nights.into_iter().map(Sleep::from).collect();
             output::print(&args.output, units, &nights, &SLEEP)
         }
         Command::Hrv(args) => {
-            let mut nights = client.hrv(args.dates.range_or_last(7)?)?;
+            let range = args.dates.range_or_last(7)?;
+            let mut nights = context.source(args.offline)?.hrv(range)?;
             nights.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
             let nights: Vec<_> = nights.into_iter().map(Hrv::from).collect();
             output::print(&args.output, units, &nights, &HRV)
@@ -113,16 +125,16 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
 }
 
 fn daily<T: Serialize>(
-    client: &Client,
-    units: Units,
+    context: &Context,
     args: &Args,
     row: fn(models::DailySummary) -> T,
     columns: &[Column<T>],
 ) -> Result<(), Error> {
-    let mut days = client.daily_summaries(args.dates.range_or_last(7)?)?;
+    let range = args.dates.range_or_last(7)?;
+    let mut days = context.source(args.offline)?.daily_summaries(range)?;
     days.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
     let rows: Vec<T> = days.into_iter().map(row).collect();
-    output::print(&args.output, units, &rows, columns)
+    output::print(&args.output, context.units, &rows, columns)
 }
 
 // The fields of these structs are the public contract of `--json` and `--csv`. Adding one is fine,

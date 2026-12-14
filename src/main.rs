@@ -59,9 +59,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
     match &cli.command {
         Command::Auth(command) => commands::auth::run(&context, command),
         Command::Activities(command) => commands::activities::run(&context, command),
-        Command::Health(command) => {
-            commands::health::run(&context.connect()?, context.units, command)
-        }
+        Command::Health(command) => commands::health::run(&context, command),
         Command::Training(command) => commands::training::run(&context, command),
         Command::Performance(command) => commands::performance::run(&context, command),
         Command::Profile(command) => {
