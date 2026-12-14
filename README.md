@@ -70,6 +70,9 @@ garmin health summary                       # the last 7 days
 garmin health sleep --last 90d
 garmin health resting-hr --last 1y
 garmin health hrv | stress | body-battery | steps
+garmin health respiration | spo2 | hydration
+garmin health weight --last 1y              # kilograms or pounds
+garmin health fitness-age
 
 garmin training summary                     # per sport, the last 28 days
 garmin training summary --main-sports       # trail and treadmill runs count as running

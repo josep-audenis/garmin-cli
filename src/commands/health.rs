@@ -1,3 +1,4 @@
+use jiff::{ZonedDateTime, civil::Date};
 use serde::Serialize;
 use serde_json::Number;
 
@@ -9,7 +10,7 @@ use crate::{
     units::Units,
 };
 
-/// Each command prints one line per day, oldest first. Without dates, the last 7 days.
+/// Most commands print one line per day, oldest first. Without dates, the last 7 days.
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
     /// Steps, calories, resting heart rate, stress and Body Battery per day
@@ -26,6 +27,23 @@ pub enum Command {
     BodyBattery(Args),
     /// Steps per day
     Steps(Args),
+    /// Breathing rate per day
+    Respiration(Args),
+    /// Blood oxygen (pulse ox) per day
+    Spo2(Args),
+    /// Water drunk per day, as logged
+    Hydration(Args),
+    /// Weight and body composition, from the last weigh-in of each day. Without dates, the last
+    /// 90 days
+    Weight(Args),
+    /// Garmin's Fitness Age, the latest on or before a day
+    FitnessAge {
+        /// The day, as YYYY-MM-DD. The default is today
+        #[arg(long, value_name = "DATE")]
+        date: Option<Date>,
+        #[command(flatten)]
+        output: output::Args,
+    },
 }
 
 #[derive(Debug, clap::Args)]
@@ -43,6 +61,25 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
         Command::Stress(args) => daily(client, units, args, Stress::from, &STRESS),
         Command::BodyBattery(args) => daily(client, units, args, BodyBattery::from, &BODY_BATTERY),
         Command::Steps(args) => daily(client, units, args, Steps::from, &STEPS),
+        Command::Respiration(args) => daily(client, units, args, Respiration::from, &RESPIRATION),
+        Command::Spo2(args) => daily(client, units, args, Spo2::from, &SPO2),
+        Command::Hydration(args) => daily(client, units, args, Hydration::from, &HYDRATION),
+        Command::Weight(args) => {
+            let mut days = client.weight(args.dates.range_or_last(90)?)?;
+            days.sort_by(|a, b| a.summary_date.cmp(&b.summary_date));
+            let days: Vec<_> = days.into_iter().map(Weight::from).collect();
+            output::print(&args.output, units, &days, &WEIGHT)
+        }
+        Command::FitnessAge { date, output } => {
+            let date = date.unwrap_or_else(|| ZonedDateTime::now().date());
+            match client.fitness_age(date)? {
+                Some(age) => output::print_one(output, units, &FitnessAge::from(age), &FITNESS_AGE),
+                None => {
+                    eprintln!("No data.");
+                    Ok(())
+                }
+            }
+        }
         Command::Sleep(args) => {
             let mut nights = client.sleep(args.dates.range_or_last(7)?)?;
             nights.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
@@ -323,6 +360,154 @@ const HRV: [Column<Hrv>; 6] = [
     Column::right("BASELINE LOW", |n| text(&n.baseline_low_ms)),
     Column::right("BASELINE HIGH", |n| text(&n.baseline_high_ms)),
     Column::left("STATUS", |n| n.status.clone()),
+];
+
+#[derive(Serialize)]
+struct Respiration {
+    date: Option<String>,
+    avg_brpm: Option<Number>,
+    min_brpm: Option<Number>,
+    max_brpm: Option<Number>,
+}
+
+impl From<models::DailySummary> for Respiration {
+    fn from(day: models::DailySummary) -> Self {
+        let reading = day.respiration.unwrap_or_default();
+        Self {
+            date: day.calendar_date,
+            avg_brpm: reading.avg_value,
+            min_brpm: reading.min_value,
+            max_brpm: reading.max_value,
+        }
+    }
+}
+
+const RESPIRATION: [Column<Respiration>; 4] = [
+    Column::left("DATE", |d| d.date.clone()),
+    Column::right("AVG", |d| text(&d.avg_brpm)),
+    Column::right("LOW", |d| text(&d.min_brpm)),
+    Column::right("HIGH", |d| text(&d.max_brpm)),
+];
+
+#[derive(Serialize)]
+struct Spo2 {
+    date: Option<String>,
+    avg_spo2_pct: Option<Number>,
+    min_spo2_pct: Option<Number>,
+}
+
+impl From<models::DailySummary> for Spo2 {
+    fn from(day: models::DailySummary) -> Self {
+        let reading = day.pulse_ox.unwrap_or_default();
+        Self {
+            date: day.calendar_date,
+            avg_spo2_pct: reading.avg_value,
+            min_spo2_pct: reading.min_value,
+        }
+    }
+}
+
+const SPO2: [Column<Spo2>; 3] = [
+    Column::left("DATE", |d| d.date.clone()),
+    Column::right("AVG %", |d| text(&d.avg_spo2_pct)),
+    Column::right("LOWEST %", |d| text(&d.min_spo2_pct)),
+];
+
+#[derive(Serialize)]
+struct Hydration {
+    date: Option<String>,
+    consumed_ml: Option<Number>,
+    goal_ml: Option<Number>,
+}
+
+impl From<models::DailySummary> for Hydration {
+    fn from(day: models::DailySummary) -> Self {
+        let hydration = day.hydration.unwrap_or_default();
+        Self {
+            date: day.calendar_date,
+            consumed_ml: hydration.consumed_in_ml,
+            goal_ml: hydration.goal_in_ml,
+        }
+    }
+}
+
+// shortcut: milliliters in every unit system, add fluid ounces when someone asks.
+const HYDRATION: [Column<Hydration>; 3] = [
+    Column::left("DATE", |d| d.date.clone()),
+    Column::right("ML", |d| text(&d.consumed_ml)),
+    Column::right("GOAL ML", |d| text(&d.goal_ml)),
+];
+
+#[derive(Serialize)]
+struct Weight {
+    date: Option<String>,
+    weight_kg: Option<f64>,
+    bmi: Option<f64>,
+    body_fat_pct: Option<f64>,
+    body_water_pct: Option<f64>,
+    muscle_mass_kg: Option<f64>,
+    bone_mass_kg: Option<f64>,
+}
+
+impl From<models::DailyWeight> for Weight {
+    fn from(day: models::DailyWeight) -> Self {
+        let weight = day.latest_weight.unwrap_or_default();
+        let kilograms = |grams: Option<f64>| grams.map(|grams| grams / 1000.0);
+        Self {
+            date: day.summary_date,
+            weight_kg: kilograms(weight.weight),
+            bmi: weight.bmi,
+            body_fat_pct: weight.body_fat,
+            body_water_pct: weight.body_water,
+            muscle_mass_kg: kilograms(weight.muscle_mass),
+            bone_mass_kg: kilograms(weight.bone_mass),
+        }
+    }
+}
+
+const WEIGHT: [Column<Weight>; 5] = [
+    Column::left("DATE", |d| d.date.clone()),
+    Column::measure("WEIGHT", |d| d.weight_kg, Units::weight),
+    Column::right("BMI", |d| d.bmi.map(|bmi| format!("{bmi:.1}"))),
+    Column::right("BODY FAT %", |d| {
+        d.body_fat_pct.map(|fat| format!("{fat:.1}"))
+    }),
+    Column::measure("MUSCLE", |d| d.muscle_mass_kg, Units::weight),
+];
+
+#[derive(Serialize)]
+struct FitnessAge {
+    fitness_age: Option<f64>,
+    age: Option<Number>,
+    achievable_fitness_age: Option<f64>,
+    previous_fitness_age: Option<f64>,
+    last_updated: Option<String>,
+}
+
+impl From<models::FitnessAge> for FitnessAge {
+    fn from(age: models::FitnessAge) -> Self {
+        Self {
+            fitness_age: age.fitness_age,
+            age: age.chronological_age,
+            achievable_fitness_age: age.achievable_fitness_age,
+            previous_fitness_age: age.previous_fitness_age,
+            last_updated: age.last_updated,
+        }
+    }
+}
+
+const FITNESS_AGE: [Column<FitnessAge>; 5] = [
+    Column::right("Fitness Age", |a| {
+        a.fitness_age.map(|age| format!("{age:.1}"))
+    }),
+    Column::right("Age", |a| text(&a.age)),
+    Column::right("Achievable", |a| {
+        a.achievable_fitness_age.map(|age| format!("{age:.1}"))
+    }),
+    Column::right("Previous", |a| {
+        a.previous_fitness_age.map(|age| format!("{age:.1}"))
+    }),
+    Column::left("Updated", |a| a.last_updated.clone()),
 ];
 
 fn text(number: &Option<Number>) -> Option<String> {

@@ -5,7 +5,10 @@ use serde::{Deserialize, de::DeserializeOwned};
 
 use super::{
     Client, Error,
-    models::{Activity, ActivityDetail, DailySummary, Hrv, MaxMet, SimpleActivityType, Sleep},
+    models::{
+        Activity, ActivityDetail, DailySummary, DailyWeight, FitnessAge, Hrv, MaxMet,
+        SimpleActivityType, Sleep,
+    },
 };
 
 /// The documented default, and the largest size known to work.
@@ -18,6 +21,8 @@ const SLEEP_DAYS: i32 = 31;
 const HRV_DAYS: i32 = 180;
 /// Not documented. This many worked on 2026-12-14; more was not tried.
 const VO2MAX_DAYS: i32 = 365;
+/// Not documented. 347 days worked on 2026-12-14.
+const WEIGHT_DAYS: i32 = 365;
 
 /// Garmin's activity types without a parent, on 2026-12-12. The other 139 are below one of these.
 const MAIN_SPORTS: [&str; 16] = [
@@ -145,6 +150,25 @@ impl Client {
             let path = format!("/metrics-service/metrics/maxmet/daily/{from}/{to}");
             self.get_json(&path, &[])
         })
+    }
+
+    /// Newest first, one per day with a weigh-in.
+    pub fn weight(&self, range: (Date, Date)) -> Result<Vec<DailyWeight>, Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Page {
+            daily_weight_summaries: Option<Vec<DailyWeight>>,
+        }
+        in_windows(range, WEIGHT_DAYS, |from, to| {
+            let path = format!("/weight-service/weight/range/{from}/{to}");
+            let page: Option<Page> = self.get_json(&path, &[])?;
+            Ok(page.and_then(|page| page.daily_weight_summaries))
+        })
+    }
+
+    /// The latest Fitness Age on or before `date`.
+    pub fn fitness_age(&self, date: Date) -> Result<Option<FitnessAge>, Error> {
+        self.get_json(&format!("/fitnessage-service/fitnessage/v2/{date}"), &[])
     }
 
     /// `None` if the body is empty, which is how Garmin says that there is no data.
