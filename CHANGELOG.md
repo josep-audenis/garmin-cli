@@ -15,6 +15,7 @@ Names and units of JSON and CSV fields do not change within a major version. Bef
 - `garmin training summary --main-sports` counts sub-sports, such as `treadmill_running`, as their main sport.
 - `garmin doctor` checks the key, the settings and the folders, without sending a request.
 - `garmin completion SHELL` prints tab completion for bash, zsh, fish, PowerShell or elvish.
+- Install with Homebrew (`josep-audenis/tap`) or Scoop (`josep-audenis/scoop-bucket`).
 
 ## 0.1.0
 

@@ -34,13 +34,26 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/josep-audenis/garmin-cl
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/josep-audenis/garmin-cli/releases/latest/download/garmincli-installer.ps1 | iex"
 ```
 
+**With Homebrew**, on macOS and Linux, from v0.2
+
+```
+brew install josep-audenis/tap/garmincli
+```
+
+**With Scoop**, on Windows
+
+```
+scoop bucket add garmin https://github.com/josep-audenis/scoop-bucket
+scoop install garmincli
+```
+
 **With Rust** 1.89 or later and a C compiler
 
 ```
 cargo install garmincli
 ```
 
-The first two put `garmin` in `~/.cargo/bin` and add that folder to your path, even if you do not have Rust. Open a new terminal afterwards.
+The two installer scripts put `garmin` in `~/.cargo/bin` and add that folder to your path, even if you do not have Rust. Open a new terminal afterwards.
 
 You can also download an archive from the [releases page](https://github.com/josep-audenis/garmin-cli/releases). The programs are not signed, so macOS and Windows may warn you about a file that you downloaded with a browser. [SECURITY.md](SECURITY.md#checking-a-download) shows how to check that a download was built from this repository.
 
