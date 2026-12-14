@@ -7,7 +7,7 @@ mod common;
 
 use jiff::{ToSpan, ZonedDateTime, civil::Date};
 
-use common::{Garmin, reply, stderr, token};
+use common::{Garmin, Reply, reply, stderr, token};
 
 fn today() -> Date {
     ZonedDateTime::now().date()
@@ -31,6 +31,18 @@ fn near_midnight() -> bool {
 /// An activity that started at 07:30 on `day`.
 fn activity(id: u64, day: Date) -> String {
     format!(r#"{{"activityId": {id}, "startTimeLocal": "{day} 07:30:00", "distance": 5000.0}}"#)
+}
+
+/// Empty answers, which is how Garmin says there is no data, for the other kinds.
+fn empty(count: usize) -> Vec<Reply> {
+    (0..count).map(|_| reply(200, "")).collect()
+}
+
+/// `replies` after the token.
+fn garmin(test: &str, replies: Vec<Vec<Reply>>) -> Garmin {
+    let mut all = vec![token("a", 86400)];
+    all.extend(replies.into_iter().flatten());
+    Garmin::new(test, all)
 }
 
 fn list(activities: &[String]) -> String {
@@ -72,12 +84,15 @@ fn sync_keeps_a_year_then_fetches_the_last_week_again() {
     // Activity 1 was deleted, and 3 is new. Activity 4 is the day before the window, which Garmin
     // also sends, and must not be stored twice.
     let second = list(&[activity(3, ago(1)), activity(4, ago(7))]);
-    let garmin = Garmin::new(
+    // A first sync of 365 days: 1 request for activities, then 18 for the other kinds, 12 of them
+    // for sleep. A later one: 1 per kind.
+    let garmin = garmin(
         "sync",
         vec![
-            token("a", 86400),
-            reply(200, first.as_str()),
-            reply(200, second.as_str()),
+            vec![reply(200, first.as_str())],
+            empty(18),
+            vec![reply(200, second.as_str())],
+            empty(5),
         ],
     );
 
@@ -128,14 +143,16 @@ fn an_interrupted_sync_continues_where_it_stopped() {
         return;
     }
     let since = ago(500).to_string();
-    let garmin = Garmin::new(
+    let garmin = garmin(
         "sync-resume",
         vec![
-            token("a", 86400),
-            reply(200, list(&[activity(1, ago(10))]).as_str()),
-            reply(500, ""),
-            reply(200, "[]"),
-            reply(200, list(&[activity(2, ago(400))]).as_str()),
+            vec![
+                reply(200, list(&[activity(1, ago(10))]).as_str()),
+                reply(500, ""),
+                reply(200, "[]"),
+                reply(200, list(&[activity(2, ago(400))]).as_str()),
+            ],
+            empty(40),
         ],
     );
 
@@ -162,6 +179,57 @@ fn an_interrupted_sync_continues_where_it_stopped() {
         ]
     );
     assert!(status(&garmin).contains(&format!("activities,{},{},2,", ago(500), today())));
+}
+
+#[test]
+fn sync_keeps_each_kind_of_health_data() {
+    if near_midnight() {
+        return;
+    }
+    let day = today();
+    let answers = [
+        "[]".to_owned(),
+        format!(r#"{{"data": [{{"calendarDate": "{day}", "totalSteps": 9000}}]}}"#),
+        format!(r#"[{{"calendarDate": "{day}", "sleepScore": 80}}]"#),
+        format!(r#"{{"hrvSummaries": [{{"calendarDate": "{day}", "lastNightAvg": 60}}]}}"#),
+        format!(r#"{{"dailyWeightSummaries": [{{"summaryDate": "{day}"}}]}}"#),
+        format!(r#"[{{"generic": {{"calendarDate": "{day}", "vo2MaxValue": 50}}}}]"#),
+    ];
+    let garmin = garmin(
+        "sync-health",
+        vec![answers.iter().map(|a| reply(200, a.as_str())).collect()],
+    );
+    let out = garmin.run(&["sync", "--since", &day.to_string()]);
+    assert!(out.status.success(), "{}", stderr(&out));
+
+    let paths: Vec<_> = garmin
+        .request_lines()
+        .iter()
+        .skip(1)
+        .map(|line| line.split(['?', ' ']).nth(1).unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "/activitylist-service/activities/search/activities".to_owned(),
+            "/usersummary-service/v2/dailysummaries".to_owned(),
+            "/sleep-service/sleep/dailySleepSummariesByDate".to_owned(),
+            format!("/hrv-service/hrv/daily/{day}/{day}"),
+            format!("/weight-service/weight/range/{day}/{day}"),
+            format!("/metrics-service/metrics/maxmet/daily/{day}/{day}"),
+        ]
+    );
+    let csv = status(&garmin);
+    for kind in ["daily", "sleep", "hrv", "weight", "vo2max"] {
+        assert!(
+            csv.contains(&format!("\n{kind},{day},{day},1,")),
+            "{kind}: {csv}"
+        );
+    }
+    assert!(
+        csv.contains(&format!("\nactivities,{day},{day},0,")),
+        "{csv}"
+    );
 }
 
 #[test]
@@ -204,11 +272,11 @@ fn store_status_and_clear_send_no_request() {
 
 #[test]
 fn store_clear_deletes_the_history() {
-    let garmin = Garmin::new(
+    let garmin = garmin(
         "store-clear",
         vec![
-            token("a", 86400),
-            reply(200, list(&[activity(1, ago(1))]).as_str()),
+            vec![reply(200, list(&[activity(1, ago(1))]).as_str())],
+            empty(18),
         ],
     );
     assert!(garmin.run(&["sync"]).status.success());
