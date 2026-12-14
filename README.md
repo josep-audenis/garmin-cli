@@ -93,6 +93,7 @@ On a computer without a credential store, such as many Linux servers, set `GARMI
 ```
 garmin activities list                      # the latest 20
 garmin activities list --last 30d --sport running
+garmin activities types                     # the names --sport takes
 garmin activities list --from 2026-01-01 --to 2026-03-31 --csv > winter.csv
 garmin activities get 10000000002
 garmin activities download 10000000002 10000000003 --dir fit   # the FIT files
