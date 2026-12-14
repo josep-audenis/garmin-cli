@@ -2,6 +2,7 @@
 
 use jiff::{ToSpan, civil::Date};
 use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::Value;
 
 use super::{
     Client, Error,
@@ -58,6 +59,18 @@ pub struct ActivityFilter<'a> {
 impl Client {
     /// Newest first. Sends one request per 99 activities.
     pub fn activities(&self, filter: &ActivityFilter) -> Result<Vec<Activity>, Error> {
+        self.activity_pages(filter)
+    }
+
+    /// Like [`Client::activities`], as Garmin's JSON, to keep.
+    pub fn activities_json(&self, filter: &ActivityFilter) -> Result<Vec<Value>, Error> {
+        self.activity_pages(filter)
+    }
+
+    fn activity_pages<T: DeserializeOwned>(
+        &self,
+        filter: &ActivityFilter,
+    ) -> Result<Vec<T>, Error> {
         let limit = filter.limit.unwrap_or(usize::MAX);
         let mut activities = Vec::new();
         loop {
@@ -83,7 +96,7 @@ impl Client {
                 query.push(("search".to_owned(), text.to_owned()));
             }
             let path = "/activitylist-service/activities/search/activities";
-            let page: Result<Option<Vec<Activity>>, Error> = self.get_json(path, &query);
+            let page: Result<Option<Vec<T>>, Error> = self.get_json(path, &query);
             let mut page = match (page, filter.sport) {
                 (Err(Error::Status { status: 400, .. }), Some(sport)) if activities.is_empty() => {
                     return Err(Error::Sport(sport.to_owned()));

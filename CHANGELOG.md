@@ -2,6 +2,10 @@
 
 Names and units of JSON and CSV fields do not change within a major version. Before 1.0, a change to them is listed here.
 
+## Unreleased
+
+- `garmin sync` keeps your activities on your computer: the last 365 days at first, then only what is new, and older days with `--since`. It resumes after an interruption or a rate limit. `garmin store status` shows what is stored, and `garmin store clear` deletes it.
+
 ## 0.2.0
 
 Training totals, bests and VO2 max, more health data, activity file downloads, and new ways to install. No JSON or CSV field of 0.1.0 changed. Nutrition, menstrual cycle and workouts are left out, because no real data was available to check them against.

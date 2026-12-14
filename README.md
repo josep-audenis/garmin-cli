@@ -126,6 +126,19 @@ Dates are a period that ends today, such as `--last 7d`, `12w`, `6m` or `1y`, or
 garmin api userprofile-service/userprofile/settings
 ```
 
+### History on your computer
+
+`garmin sync` keeps your activities on your computer, as Garmin sends them. The first run fetches the last 365 days, which takes about one request per 99 activities. Later runs fetch only the days since, plus the last 7 days again, because watches sync late and activities get edited.
+
+```
+garmin sync                                 # the last 365 days, then what is new
+garmin sync --since 2024-01-01              # also older days
+garmin store status                         # what is stored, and since when
+garmin store clear                          # delete it all
+```
+
+If Garmin limits requests, `sync` stops and keeps what it fetched. Run it again later to continue. The files are in `~/.local/share/garmin/store` on Linux and macOS, and `%LOCALAPPDATA%\garmin\store` on Windows. If you log in with another Garmin account, run `garmin store clear` first, or the two histories mix.
+
 ### In scripts
 
 `--json` and `--csv` print every field. Names include the unit, such as `distance_m`, values are always metric, and a missing value is `null` in JSON and empty in CSV.

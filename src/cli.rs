@@ -45,6 +45,11 @@ pub enum Command {
         #[arg(value_enum)]
         shell: clap_complete::Shell,
     },
+    /// Keep your history on this computer. The first run fetches the last 365 days
+    Sync(commands::sync::Args),
+    /// Show or delete the history that sync keeps
+    #[command(subcommand)]
+    Store(commands::store::Command),
     /// Show or change settings: units and region
     #[command(subcommand)]
     Config(commands::config::Command),
