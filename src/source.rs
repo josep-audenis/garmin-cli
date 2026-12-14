@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::{
     api::{
         self, ActivityFilter, Client,
-        models::{Activity, SimpleActivityType},
+        models::{Activity, DailySummary, DailyWeight, Hrv, MaxMet, SimpleActivityType, Sleep},
     },
     error::Error,
     store::Store,
@@ -68,6 +68,41 @@ impl Source {
         Ok(activities)
     }
 
+    pub fn daily_summaries(&self, range: (Date, Date)) -> Result<Vec<DailySummary>, Error> {
+        match self {
+            Source::Garmin(client) => Ok(client.daily_summaries(range)?),
+            Source::Store(store) => days(store, "daily", range),
+        }
+    }
+
+    pub fn sleep(&self, range: (Date, Date)) -> Result<Vec<Sleep>, Error> {
+        match self {
+            Source::Garmin(client) => Ok(client.sleep(range)?),
+            Source::Store(store) => days(store, "sleep", range),
+        }
+    }
+
+    pub fn hrv(&self, range: (Date, Date)) -> Result<Vec<Hrv>, Error> {
+        match self {
+            Source::Garmin(client) => Ok(client.hrv(range)?),
+            Source::Store(store) => days(store, "hrv", range),
+        }
+    }
+
+    pub fn weight(&self, range: (Date, Date)) -> Result<Vec<DailyWeight>, Error> {
+        match self {
+            Source::Garmin(client) => Ok(client.weight(range)?),
+            Source::Store(store) => days(store, "weight", range),
+        }
+    }
+
+    pub fn vo2max(&self, range: (Date, Date)) -> Result<Vec<MaxMet>, Error> {
+        match self {
+            Source::Garmin(client) => Ok(client.vo2max(range)?),
+            Source::Store(store) => days(store, "vo2max", range),
+        }
+    }
+
     pub fn activity_types(&self) -> Result<Vec<SimpleActivityType>, Error> {
         match self {
             Source::Garmin(client) => Ok(client.activity_types()?),
@@ -77,6 +112,21 @@ impl Source {
                 .collect(),
         }
     }
+}
+
+/// The records of `kind` stored for the days in `range`, oldest first.
+fn days<T: DeserializeOwned>(
+    store: &Store,
+    kind: &str,
+    range: (Date, Date),
+) -> Result<Vec<T>, Error> {
+    warn_missing(store, kind, Some(range))?;
+    store
+        .records(kind)?
+        .into_iter()
+        .filter(|(day, _)| (range.0..=range.1).contains(day))
+        .map(|(_, record)| typed(store, kind, record))
+        .collect()
 }
 
 /// Each sub-sport's main sport, by key. An error for a sport Garmin does not know, as online.

@@ -305,3 +305,103 @@ fn an_empty_list_of_types_is_not_kept() {
         stderr(&out)
     );
 }
+
+/// Garmin after a first sync of one day, `ago(1)`, of each kind of health data.
+fn synced_health(test: &str) -> Garmin {
+    let day = ago(1);
+    let answers = [
+        "[]".to_owned(),
+        format!(
+            r#"{{"data": [{{"calendarDate": "{day}", "movement": {{"steps": {{"value": 9123}}}}}}]}}"#
+        ),
+        format!(
+            r#"{{"dailyWeightSummaries": [{{"summaryDate": "{day}", "latestWeight": {{"weight": 70500.0}}}}]}}"#
+        ),
+        format!(r#"[{{"generic": {{"calendarDate": "{day}", "vo2MaxPreciseValue": 51.5}}}}]"#),
+        format!(r#"{{"hrvSummaries": [{{"calendarDate": "{day}", "lastNightAvg": 61}}]}}"#),
+        format!(r#"[{{"calendarDate": "{day}", "sleepScores": {{"overall": {{"value": 83}}}}}}]"#),
+        TYPES.to_owned(),
+    ];
+    let mut replies = vec![token("a", 86400)];
+    replies.extend(answers.iter().map(|a| reply(200, a.as_str())));
+    let garmin = Garmin::new(test, replies);
+    let out = garmin.run(&["sync", "--since", &day.to_string()]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(garmin.count(), 8);
+    garmin
+}
+
+/// What `args` with `--offline --json` prints for the day before yesterday to today, after
+/// checking that no request was sent and that no key was needed.
+fn offline_json(garmin: &Garmin, args: &[&str]) -> Vec<Value> {
+    let before = garmin.count();
+    let from = ago(2).to_string();
+    let mut command = garmin.command(&[args, &["--offline", "--json", "--from", &from]].concat());
+    let out = garmin.finish(command.env_remove("GARMIN_PERSONAL_API_KEY"), "");
+    assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+    assert_eq!(garmin.count(), before);
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn health_and_vo2max_read_the_store() {
+    if near_midnight() {
+        return;
+    }
+    let garmin = synced_health("offline-health");
+    let day = ago(1).to_string();
+    for (args, field, value) in [
+        (&["health", "summary"][..], "steps", 9123.0),
+        (&["health", "steps"], "steps", 9123.0),
+        (&["health", "weight"], "weight_kg", 70.5),
+        (&["health", "hrv"], "last_night_avg_ms", 61.0),
+        (&["health", "sleep"], "sleep_score", 83.0),
+        (&["performance", "vo2max"], "vo2max_ml_kg_min", 51.5),
+    ] {
+        let rows = offline_json(&garmin, args);
+        assert_eq!(rows.len(), 1, "{args:?}: {rows:?}");
+        assert_eq!(rows[0]["date"], day.as_str(), "{args:?}");
+        assert_eq!(rows[0][field].as_f64(), Some(value), "{args:?}: {rows:?}");
+    }
+    // Only the days asked for: today has nothing.
+    let mut command = garmin.command(&["health", "sleep", "--offline", "--json", "--last", "1d"]);
+    let out = garmin.finish(command.env_remove("GARMIN_PERSONAL_API_KEY"), "");
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(!String::from_utf8(out.stdout).unwrap().contains("83"));
+
+    // The other daily commands read the same records.
+    for command in [
+        "resting-hr",
+        "stress",
+        "body-battery",
+        "respiration",
+        "spo2",
+        "hydration",
+    ] {
+        assert_eq!(
+            offline_json(&garmin, &["health", command]).len(),
+            1,
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn health_offline_says_which_days_are_missing() {
+    if near_midnight() {
+        return;
+    }
+    let garmin = synced_health("offline-health-missing");
+    let from = ago(10).to_string();
+    let out = garmin.run(&["health", "sleep", "--offline", "--from", &from]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains(&format!(
+            "The store has sleep from {} on. garmin sync --since {from} fetches the days before.",
+            ago(1)
+        )),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(garmin.count(), 8);
+}

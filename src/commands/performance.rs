@@ -35,6 +35,9 @@ pub enum Command {
     Vo2max {
         #[command(flatten)]
         dates: dates::Args,
+        /// Read what garmin sync stored, and send no request
+        #[arg(long)]
+        offline: bool,
         #[command(flatten)]
         output: output::Args,
     },
@@ -58,10 +61,15 @@ pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
             })?;
             output::print(output, units, &bests(&activities), &COLUMNS)
         }
-        Command::Vo2max { dates, output } => {
+        Command::Vo2max {
+            dates,
+            offline,
+            output,
+        } => {
+            let range = dates.range_or_last(90)?;
             let mut days: Vec<Day> = context
-                .connect()?
-                .vo2max(dates.range_or_last(90)?)?
+                .source(*offline)?
+                .vo2max(range)?
                 .into_iter()
                 .map(Day::from)
                 .collect();

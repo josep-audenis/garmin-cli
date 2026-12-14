@@ -138,7 +138,7 @@ garmin store clear                          # delete it all
 garmin activities list --offline --sport running   # read it, with no request and no key
 ```
 
-`--offline` works on `activities list`, `training` and `performance bests`. It reads only what `sync` stored, and says on stderr which of the days you asked for are missing. `--search` ignores case, which Garmin's own search may not.
+`--offline` works on `activities list`, `training`, `performance bests` and `vo2max`, and `health` except `heart-rate` and `fitness-age`. It reads only what `sync` stored, and says on stderr which of the days you asked for are missing. `--search` ignores case, which Garmin's own search may not.
 
 If Garmin limits requests, `sync` stops and keeps what it fetched. Run it again later to continue. The files are in `~/.local/share/garmin/store` on Linux and macOS, and `%LOCALAPPDATA%\garmin\store` on Windows. If you log in with another Garmin account, run `garmin store clear` first, or the two histories mix.
 
