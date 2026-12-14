@@ -175,8 +175,16 @@ fn typed<T: DeserializeOwned>(store: &Store, kind: &str, record: Value) -> Resul
 
 /// Says on stderr which of the days asked for the store does not have, and how to fetch them.
 fn warn_missing(store: &Store, kind: &str, range: Option<(Date, Date)>) -> Result<(), Error> {
-    let Some(covered) = store.coverage()?.remove(kind) else {
-        eprintln!("Nothing is stored for {kind}. Run garmin sync first.");
+    let covered = store.coverage()?.remove(kind);
+    // The store's names for kinds are short; these read as English.
+    let kind = match kind {
+        "daily" => "daily summaries",
+        "hrv" => "HRV",
+        "vo2max" => "VO2 max",
+        kind => kind,
+    };
+    let Some(covered) = covered else {
+        eprintln!("Nothing is stored for {kind}. Run garmin sync to fetch it.");
         return Ok(());
     };
     let today = ZonedDateTime::now().date();
