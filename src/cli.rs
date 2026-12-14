@@ -32,6 +32,9 @@ pub enum Command {
     /// Totals, heart rate zones and load, from your activities
     #[command(subcommand)]
     Training(commands::training::Command),
+    /// Your bests, from your activities
+    #[command(subcommand)]
+    Performance(commands::performance::Command),
     /// Show or change settings: units and region
     #[command(subcommand)]
     Config(commands::config::Command),

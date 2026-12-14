@@ -50,6 +50,9 @@ fn run(cli: &Cli) -> Result<(), Error> {
         Command::Training(command) => {
             commands::training::run(&context.connect()?, context.units, command)
         }
+        Command::Performance(command) => {
+            commands::performance::run(&context.connect()?, context.units, command)
+        }
         Command::Config(command) => commands::config::run(config, command),
         Command::Api(args) => commands::api::run(&context.connect()?, args),
     }

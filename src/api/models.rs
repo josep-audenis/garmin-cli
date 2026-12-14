@@ -39,6 +39,38 @@ pub struct Activity {
     pub hr_time_in_zone_4: Option<f64>,
     #[serde(rename = "hrTimeInZone_5")]
     pub hr_time_in_zone_5: Option<f64>,
+    /// Seconds for the fastest stretch of this many meters. The yard and mile distances are
+    /// rounded in the names: 91 is 100 yards.
+    #[serde(rename = "fastestSplit_91")]
+    pub fastest_split_91: Option<f64>,
+    #[serde(rename = "fastestSplit_100")]
+    pub fastest_split_100: Option<f64>,
+    #[serde(rename = "fastestSplit_400")]
+    pub fastest_split_400: Option<f64>,
+    #[serde(rename = "fastestSplit_457")]
+    pub fastest_split_457: Option<f64>,
+    #[serde(rename = "fastestSplit_750")]
+    pub fastest_split_750: Option<f64>,
+    #[serde(rename = "fastestSplit_914")]
+    pub fastest_split_914: Option<f64>,
+    #[serde(rename = "fastestSplit_1000")]
+    pub fastest_split_1000: Option<f64>,
+    #[serde(rename = "fastestSplit_1500")]
+    pub fastest_split_1500: Option<f64>,
+    #[serde(rename = "fastestSplit_1508")]
+    pub fastest_split_1508: Option<f64>,
+    #[serde(rename = "fastestSplit_1609")]
+    pub fastest_split_1609: Option<f64>,
+    #[serde(rename = "fastestSplit_5000")]
+    pub fastest_split_5000: Option<f64>,
+    #[serde(rename = "fastestSplit_10000")]
+    pub fastest_split_10000: Option<f64>,
+    #[serde(rename = "fastestSplit_21098")]
+    pub fastest_split_21098: Option<f64>,
+    #[serde(rename = "fastestSplit_40000")]
+    pub fastest_split_40000: Option<f64>,
+    #[serde(rename = "fastestSplit_42195")]
+    pub fastest_split_42195: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
