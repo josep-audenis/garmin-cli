@@ -46,6 +46,17 @@ You can also download an archive from the [releases page](https://github.com/jos
 
 > **Mind the hyphen.** The package is `garmincli` and the command is `garmin`. `cargo install garmin-cli` installs [a different project](https://github.com/vicentereig/garmin-cli), which also has a command called `garmin`, so the two conflict if you install both.
 
+### Tab completion
+
+`garmin completion SHELL` prints a script for bash, zsh, fish, PowerShell or elvish. Load it from your shell's startup file:
+
+```
+echo 'eval "$(garmin completion bash)"' >> ~/.bashrc
+echo 'garmin completion fish | source' >> ~/.config/fish/config.fish
+```
+
+In zsh, save `garmin completion zsh` as `_garmin` in a folder on your `$fpath`. In PowerShell, add `garmin completion powershell | Out-String | Invoke-Expression` to your `$PROFILE`.
+
 ## Log in
 
 1. Create a Personal API key on [Garmin's key page](https://connect.garmin.com/app/settings/personalApiToken). Garmin shows it only once, and it expires after the time you choose there.
@@ -55,7 +66,7 @@ The key is saved in your system's credential store: macOS Keychain, Windows Cred
 
 On a computer without a credential store, such as many Linux servers, set `GARMIN_PERSONAL_API_KEY`, or save the key in a plain file that only you can read with `garmin auth login --insecure-storage`.
 
-`garmin auth status` shows where the key is. `garmin auth logout` deletes it from your computer.
+`garmin auth status` shows where the key is. `garmin auth logout` deletes it from your computer. If something does not work, `garmin doctor` checks the key, the settings and the folders without sending a request to Garmin.
 
 ## Use
 

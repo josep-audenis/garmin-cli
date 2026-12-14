@@ -43,3 +43,16 @@ fn invalid_usage_exits_2_and_keeps_stdout_empty() {
         assert!(!out.stderr.is_empty(), "{args:?}");
     }
 }
+
+#[test]
+fn completion_scripts_name_the_commands() {
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let out = garmin(&["completion", shell]);
+        assert!(out.status.success(), "{shell}");
+        let script = String::from_utf8(out.stdout).unwrap();
+        for word in ["garmin", "activities", "download", "doctor", "completion"] {
+            assert!(script.contains(word), "{shell} lacks {word}");
+        }
+    }
+    assert_eq!(garmin(&["completion", "cmd"]).status.code(), Some(2));
+}
