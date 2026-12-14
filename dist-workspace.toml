@@ -15,7 +15,7 @@ targets = [
 installers = ["shell", "powershell", "homebrew"]
 # Formulas go to this repository on each release. Needs the HOMEBREW_TAP_TOKEN secret: a token
 # that can write to it and to nothing else.
-tap = "josep-audenis/homebrew-tap"
+tap = "josep-audenis/homebrew-garmin-cli"
 publish-jobs = ["homebrew"]
 install-path = "CARGO_HOME"
 install-updater = false
