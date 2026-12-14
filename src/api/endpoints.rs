@@ -114,6 +114,14 @@ impl Client {
 
     /// Every activity type Garmin knows, with its main sport.
     pub fn activity_types(&self) -> Result<Vec<SimpleActivityType>, Error> {
+        self.activity_type_list()
+    }
+
+    pub fn activity_types_json(&self) -> Result<Vec<Value>, Error> {
+        self.activity_type_list()
+    }
+
+    fn activity_type_list<T: DeserializeOwned>(&self) -> Result<Vec<T>, Error> {
         let path = "/activity-service/activity/activityTypes/simple";
         Ok(self.get_json(path, &[])?.unwrap_or_default())
     }

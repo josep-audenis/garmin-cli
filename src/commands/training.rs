@@ -6,10 +6,12 @@ use jiff::{ToSpan, civil::Date};
 use serde::Serialize;
 
 use crate::{
-    api::{ActivityFilter, Client, models::Activity},
+    Context,
+    api::{ActivityFilter, models::Activity},
     dates,
     error::Error,
     output::{self, Column, clock},
+    source::Source,
     units::Units,
 };
 
@@ -41,6 +43,9 @@ pub enum Command {
 pub struct Args {
     #[command(flatten)]
     dates: dates::Args,
+    /// Read what garmin sync stored, and send no request
+    #[arg(long)]
+    offline: bool,
     #[command(flatten)]
     output: output::Args,
 }
@@ -51,13 +56,15 @@ pub enum Period {
     Month,
 }
 
-pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error> {
+pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
+    let units = context.units;
     match command {
         Command::Summary { args, main_sports } => {
             let range = args.dates.range_or_last(28)?;
-            let activities = activities(client, range)?;
+            let source = context.source(args.offline)?;
+            let activities = activities(&source, range)?;
             let types = if *main_sports && !activities.is_empty() {
-                client.activity_types()?
+                source.activity_types()?
             } else {
                 Vec::new()
             };
@@ -71,31 +78,38 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
         Command::Volume { args, by } => {
             let (from, to) = args.dates.range_or_last(84)?;
             let range = (by.start(from), to);
-            let rows = volume(&activities(client, range)?, range, *by);
+            let rows = volume(
+                &activities(&context.source(args.offline)?, range)?,
+                range,
+                *by,
+            );
             output::print(&args.output, units, &rows, &VOLUME)
         }
         Command::Zones(args) => {
             let range = args.dates.range_or_last(28)?;
-            let rows = zones(&activities(client, range)?);
+            let rows = zones(&activities(&context.source(args.offline)?, range)?);
             output::print(&args.output, units, &rows, &ZONES)
         }
         Command::Load(args) => {
             let (from, to) = args.dates.range_or_last(28)?;
             // The 28-day average of the first day needs the 27 days before it.
             let fetched = (from.saturating_sub(27.days()), to);
-            let rows = load(&activities(client, fetched)?, (from, to));
+            let rows = load(
+                &activities(&context.source(args.offline)?, fetched)?,
+                (from, to),
+            );
             output::print(&args.output, units, &rows, &LOAD)
         }
     }
 }
 
-fn activities(client: &Client, range: (Date, Date)) -> Result<Vec<Activity>, Error> {
-    Ok(client.activities(&ActivityFilter {
+fn activities(source: &Source, range: (Date, Date)) -> Result<Vec<Activity>, Error> {
+    source.activities(&ActivityFilter {
         range: Some(range),
         sport: None,
         search: None,
         limit: None,
-    })?)
+    })
 }
 
 /// The local day the activity started.

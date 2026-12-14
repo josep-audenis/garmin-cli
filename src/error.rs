@@ -36,6 +36,8 @@ pub enum Error {
     NoHome,
     #[error("{0}")]
     Dates(&'static str),
+    #[error("{0}")]
+    NotSynced(&'static str),
     #[error("cannot read Garmin's file for activity {id}: {reason}")]
     Zip { id: u64, reason: String },
     #[error("{0} {problem} found", problem = if *.0 == 1 { "problem" } else { "problems" })]

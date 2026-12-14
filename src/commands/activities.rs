@@ -8,7 +8,8 @@ use clap::builder::NonEmptyStringValueParser;
 use serde::Serialize;
 
 use crate::{
-    api::{ActivityFilter, Client, models},
+    Context,
+    api::{ActivityFilter, models},
     dates::{self, with_offset},
     error::Error,
     output::{self, Column, clock},
@@ -30,6 +31,9 @@ pub enum Command {
         /// Stop after this many activities
         #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
         limit: Option<u32>,
+        /// Read what garmin sync stored, and send no request
+        #[arg(long)]
+        offline: bool,
         #[command(flatten)]
         output: output::Args,
     },
@@ -57,20 +61,22 @@ pub enum Command {
     },
 }
 
-pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error> {
+pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
+    let units = context.units;
     match command {
         Command::List {
             dates,
             sport,
             search,
             limit,
+            offline,
             output,
         } => {
             let range = dates.range()?;
             let limit = limit
                 .map(|limit| limit as usize)
                 .or(range.is_none().then_some(20));
-            let activities = client.activities(&ActivityFilter {
+            let activities = context.source(*offline)?.activities(&ActivityFilter {
                 range,
                 sport: sport.as_deref(),
                 search: search.as_deref(),
@@ -85,6 +91,7 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
                 path: dir.clone(),
                 source,
             })?;
+            let client = context.connect()?;
             for &id in ids {
                 let zip_path = dir.join(format!("{id}.zip"));
                 // The ZIP's name is known before the request, so an existing one costs none.
@@ -112,7 +119,8 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
             Ok(())
         }
         Command::Types(output) => {
-            let mut types: Vec<_> = client
+            let mut types: Vec<_> = context
+                .connect()?
                 .activity_types()?
                 .into_iter()
                 .map(|t| ActivityType {
@@ -123,7 +131,7 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
             types.sort_by(|a, b| group(a).cmp(&group(b)));
             output::print(output, units, &types, &TYPES)
         }
-        Command::Get { id, output } => match client.activity(*id)? {
+        Command::Get { id, output } => match context.connect()?.activity(*id)? {
             Some(activity) => output::print_one(output, units, &Detail::from(activity), &DETAIL),
             None => {
                 eprintln!("No data.");

@@ -193,6 +193,15 @@ impl Store {
         Ok(records)
     }
 
+    /// Garmin's list of activity types, as sent. `None` until sync fetched it.
+    pub fn activity_types(&self) -> Result<Option<Vec<Value>>, Error> {
+        read(&self.dir.join(TYPES))
+    }
+
+    pub fn save_activity_types(&self, types: &[Value]) -> Result<(), Error> {
+        write(&self.dir.join(TYPES), &types)
+    }
+
     /// Deletes the whole store. Returns whether there was one.
     pub fn clear(&self) -> Result<bool, Error> {
         let _lock = self.lock()?;
@@ -210,6 +219,9 @@ impl Store {
 fn month(date: Date) -> String {
     format!("{:04}-{:02}", date.year(), date.month())
 }
+
+/// Next to `sync.json`, outside the folders of dated records.
+const TYPES: &str = "activity-types.json";
 
 fn read<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>, Error> {
     match fs::read(path) {
