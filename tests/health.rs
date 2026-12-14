@@ -348,3 +348,48 @@ fn fitness_age_is_one_record() {
     assert!(out.stdout.is_empty());
     assert!(stderr(&out).contains("No data."));
 }
+
+/// One hour ahead of GMT. The descriptors put the columns in the other order than usual.
+const HEART_RATE: &str = r#"{
+  "calendarDate": "2026-02-02",
+  "startTimestampGMT": "2026-02-01T23:00:00.0", "startTimestampLocal": "2026-02-02T00:00:00.0",
+  "restingHeartRate": 48,
+  "heartRateValueDescriptors": [{"index": 1, "key": "timestamp"}, {"index": 0, "key": "heartrate"}],
+  "heartRateValues": [[52, 1769986800000], [null, 1769986920000]]
+}"#;
+
+#[test]
+fn heart_rate_samples_are_in_local_time() {
+    let without_offset = r#"{"heartRateValues": [[1769986800000, 52]]}"#;
+    let garmin = garmin(
+        "health-heart-rate",
+        &[HEART_RATE, HEART_RATE, without_offset, ""],
+    );
+    assert_eq!(
+        health(&garmin, &["heart-rate", "--csv", "--date", "2026-02-02"]),
+        "time,hr_bpm\n2026-02-02T00:00:00+01:00,52.0\n2026-02-02T00:02:00+01:00,\n"
+    );
+    let request = garmin.request_lines().pop().unwrap();
+    assert!(
+        request.contains("/wellness-service/wellness/dailyHeartRate?date=2026-02-02 "),
+        "{request}"
+    );
+
+    assert_eq!(
+        health(&garmin, &["heart-rate", "--date", "2026-02-02"])
+            .lines()
+            .next(),
+        Some("00:00\t52")
+    );
+
+    // Without the day's start times there is no offset, so the time is GMT.
+    assert_eq!(
+        health(&garmin, &["heart-rate", "--csv"]),
+        "time,hr_bpm\n2026-02-01T23:00:00Z,52.0\n"
+    );
+    let today = jiff::ZonedDateTime::now().date();
+    let request = garmin.request_lines().pop().unwrap();
+    assert!(request.contains(&format!("?date={today} ")), "{request}");
+
+    assert_eq!(health(&garmin, &["heart-rate", "--json"]), "[]\n");
+}

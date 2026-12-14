@@ -322,6 +322,42 @@ pub struct FitnessAge {
     pub last_updated: Option<String>,
 }
 
+/// The spec says `ConnectDate` objects for the times, but Garmin sends text such as
+/// `2026-12-13T00:00:00.0`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DailyHeartRate {
+    #[serde(rename = "startTimestampGMT")]
+    pub start_timestamp_gmt: Option<String>,
+    pub start_timestamp_local: Option<String>,
+    /// Rows laid out as `heart_rate_value_descriptors` says.
+    pub heart_rate_values: Option<Vec<Vec<Option<f64>>>>,
+    pub heart_rate_value_descriptors: Option<Vec<Descriptor>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Descriptor {
+    pub index: Option<usize>,
+    pub key: Option<String>,
+}
+
+/// Beats per minute.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HeartRateZones {
+    pub sport: Option<String>,
+    pub training_method: Option<String>,
+    pub zone1_floor: Option<Number>,
+    pub zone2_floor: Option<Number>,
+    pub zone3_floor: Option<Number>,
+    pub zone4_floor: Option<Number>,
+    pub zone5_floor: Option<Number>,
+    pub max_heart_rate_used: Option<Number>,
+    pub resting_heart_rate_used: Option<Number>,
+    pub lactate_threshold_heart_rate_used: Option<Number>,
+}
+
 /// One day with a VO2 max estimate. Garmin leaves out days without one.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -373,6 +409,9 @@ mod tests {
         parse::<DailyWeight>();
         parse::<Weight>();
         parse::<FitnessAge>();
+        parse::<DailyHeartRate>();
+        parse::<Descriptor>();
+        parse::<HeartRateZones>();
         parse::<Hydration>();
         parse::<Vo2Max>();
         parse::<SleepScores>();

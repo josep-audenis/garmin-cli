@@ -35,6 +35,9 @@ pub enum Command {
     /// Your bests and VO2 max
     #[command(subcommand)]
     Performance(commands::performance::Command),
+    /// Your settings in Garmin Connect, such as heart rate zones
+    #[command(subcommand)]
+    Profile(commands::profile::Command),
     /// Show or change settings: units and region
     #[command(subcommand)]
     Config(commands::config::Command),

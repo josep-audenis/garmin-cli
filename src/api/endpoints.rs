@@ -6,8 +6,8 @@ use serde::{Deserialize, de::DeserializeOwned};
 use super::{
     Client, Error,
     models::{
-        Activity, ActivityDetail, DailySummary, DailyWeight, FitnessAge, Hrv, MaxMet,
-        SimpleActivityType, Sleep,
+        Activity, ActivityDetail, DailyHeartRate, DailySummary, DailyWeight, FitnessAge,
+        HeartRateZones, Hrv, MaxMet, SimpleActivityType, Sleep,
     },
 };
 
@@ -164,6 +164,19 @@ impl Client {
             let page: Option<Page> = self.get_json(&path, &[])?;
             Ok(page.and_then(|page| page.daily_weight_summaries))
         })
+    }
+
+    /// Heart rate samples of one day.
+    pub fn heart_rate(&self, date: Date) -> Result<Option<DailyHeartRate>, Error> {
+        let query = [("date".to_owned(), date.to_string())];
+        self.get_json("/wellness-service/wellness/dailyHeartRate", &query)
+    }
+
+    /// One entry per sport with its own zones.
+    pub fn heart_rate_zones(&self) -> Result<Vec<HeartRateZones>, Error> {
+        Ok(self
+            .get_json("/biometric-service/heartRateZones/v2", &[])?
+            .unwrap_or_default())
     }
 
     /// The latest Fitness Age on or before `date`.
