@@ -6,6 +6,7 @@ mod credentials;
 mod dates;
 mod error;
 mod output;
+mod source;
 mod store;
 mod units;
 
@@ -57,18 +58,12 @@ fn run(cli: &Cli) -> Result<(), Error> {
     };
     match &cli.command {
         Command::Auth(command) => commands::auth::run(&context, command),
-        Command::Activities(command) => {
-            commands::activities::run(&context.connect()?, context.units, command)
-        }
+        Command::Activities(command) => commands::activities::run(&context, command),
         Command::Health(command) => {
             commands::health::run(&context.connect()?, context.units, command)
         }
-        Command::Training(command) => {
-            commands::training::run(&context.connect()?, context.units, command)
-        }
-        Command::Performance(command) => {
-            commands::performance::run(&context.connect()?, context.units, command)
-        }
+        Command::Training(command) => commands::training::run(&context, command),
+        Command::Performance(command) => commands::performance::run(&context, command),
         Command::Profile(command) => {
             commands::profile::run(&context.connect()?, context.units, command)
         }
@@ -114,6 +109,15 @@ impl Context {
         }
         let host = credentials::host(self).replace(':', "-");
         Ok(store::Store::new(self.store_dir.join(host)))
+    }
+
+    /// The store with `--offline`, which needs no key, otherwise Garmin.
+    fn source(&self, offline: bool) -> Result<source::Source, Error> {
+        Ok(if offline {
+            source::Source::Store(self.store()?)
+        } else {
+            source::Source::Garmin(self.connect()?)
+        })
     }
 
     /// A client for the user's own key.

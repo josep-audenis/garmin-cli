@@ -128,14 +128,17 @@ garmin api userprofile-service/userprofile/settings
 
 ### History on your computer
 
-`garmin sync` keeps your activities, daily summaries, sleep, HRV, weight and VO2 max on your computer, as Garmin sends them. The first run fetches the last 365 days: 19 requests, 12 of them for sleep, plus one per 99 activities. Later runs fetch only the days since, plus the last 7 days again, because watches sync late and activities get edited: about 6 requests.
+`garmin sync` keeps your activities, daily summaries, sleep, HRV, weight and VO2 max on your computer, as Garmin sends them. The first run fetches the last 365 days: 20 requests, 12 of them for sleep, plus one per 99 activities. Later runs fetch only the days since, plus the last 7 days again, because watches sync late and activities get edited: about 6 requests.
 
 ```
 garmin sync                                 # the last 365 days, then what is new
 garmin sync --since 2024-01-01              # also older days
 garmin store status                         # what is stored, and since when
 garmin store clear                          # delete it all
+garmin activities list --offline --sport running   # read it, with no request and no key
 ```
+
+`--offline` works on `activities list`, `training` and `performance bests`. It reads only what `sync` stored, and says on stderr which of the days you asked for are missing. `--search` ignores case, which Garmin's own search may not.
 
 If Garmin limits requests, `sync` stops and keeps what it fetched. Run it again later to continue. The files are in `~/.local/share/garmin/store` on Linux and macOS, and `%LOCALAPPDATA%\garmin\store` on Windows. If you log in with another Garmin account, run `garmin store clear` first, or the two histories mix.
 

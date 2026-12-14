@@ -5,6 +5,7 @@ Names and units of JSON and CSV fields do not change within a major version. Bef
 ## Unreleased
 
 - `garmin sync` keeps your activities, daily summaries, sleep, HRV, weight and VO2 max on your computer: the last 365 days at first, then only what is new, and older days with `--since`. It resumes after an interruption or a rate limit. `garmin store status` shows what is stored, and `garmin store clear` deletes it.
+- `--offline` on `activities list`, `training` and `performance bests` reads what `sync` stored, sends no request and needs no key.
 
 ## 0.2.0
 

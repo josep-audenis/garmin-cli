@@ -5,14 +5,14 @@ use serde::Serialize;
 use serde_json::Number;
 
 use crate::{
+    Context,
     api::{
-        ActivityFilter, Client,
+        ActivityFilter,
         models::{Activity, MaxMet, Vo2Max},
     },
     dates,
     error::Error,
     output::{self, Column, clock},
-    units::Units,
 };
 
 #[derive(Debug, clap::Subcommand)]
@@ -25,6 +25,9 @@ pub enum Command {
         /// Only this sport, such as running, which includes trail_running, or cycling or swimming
         #[arg(long, default_value = "running", value_parser = NonEmptyStringValueParser::new())]
         sport: String,
+        /// Read what garmin sync stored, and send no request
+        #[arg(long)]
+        offline: bool,
         #[command(flatten)]
         output: output::Args,
     },
@@ -37,15 +40,17 @@ pub enum Command {
     },
 }
 
-pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error> {
+pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
+    let units = context.units;
     match command {
         Command::Bests {
             dates,
             sport,
+            offline,
             output,
         } => {
             let range = dates.range_or_last(365)?;
-            let activities = client.activities(&ActivityFilter {
+            let activities = context.source(*offline)?.activities(&ActivityFilter {
                 range: Some(range),
                 sport: Some(sport),
                 search: None,
@@ -54,7 +59,8 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
             output::print(output, units, &bests(&activities), &COLUMNS)
         }
         Command::Vo2max { dates, output } => {
-            let mut days: Vec<Day> = client
+            let mut days: Vec<Day> = context
+                .connect()?
                 .vo2max(dates.range_or_last(90)?)?
                 .into_iter()
                 .map(Day::from)

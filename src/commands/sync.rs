@@ -102,6 +102,7 @@ pub fn run(client: &Client, store: &Store, args: &Args) -> Result<(), Error> {
     let _lock = store.lock()?;
     let coverage = store.coverage()?;
     let mut skipped = 0;
+    let mut types_seen = HashSet::new();
     for kind in &KINDS {
         let windows = plan(coverage.get(kind.name), since, today, kind.days);
         if windows.len() > 20 {
@@ -122,6 +123,12 @@ pub fn run(client: &Client, store: &Store, args: &Args) -> Result<(), Error> {
                 }
             };
             stored += records.len();
+            if kind.name == "activities" {
+                types_seen.extend(records.iter().filter_map(|(_, activity)| {
+                    let key = activity.pointer("/activityType/typeKey")?.as_str()?;
+                    Some(key.to_owned())
+                }));
+            }
             store.save(kind.name, window, records).inspect_err(|_| {
                 eprintln!("If a store file is damaged, garmin store clear deletes the store.");
             })?;
@@ -146,10 +153,34 @@ pub fn run(client: &Client, store: &Store, args: &Args) -> Result<(), Error> {
             None => eprintln!("{}: nothing to fetch", kind.name),
         }
     }
+    if let Err(e) = activity_types(client, store, &types_seen) {
+        if !only_this_kind(&e) {
+            return Err(e);
+        }
+        eprintln!("activity types: {e}");
+        skipped += 1;
+    }
     match skipped {
         0 => Ok(()),
         n => Err(Error::Problems(n)),
     }
+}
+
+/// Offline, `--sport` needs each type's main sport. One request on the first sync, and again only
+/// when an activity has a type the stored list does not know.
+fn activity_types(client: &Client, store: &Store, seen: &HashSet<String>) -> Result<(), Error> {
+    if let Some(types) = store.activity_types()? {
+        let known: HashSet<&str> = types
+            .iter()
+            .filter_map(|t| t.get("key")?.as_str())
+            .collect();
+        if seen.iter().all(|key| known.contains(key.as_str())) {
+            return Ok(());
+        }
+    }
+    store.save_activity_types(&client.activity_types_json()?)?;
+    eprintln!("activity types: fetched");
+    Ok(())
 }
 
 /// Errors that say Garmin will not answer this kind, rather than that it will not answer at all.
