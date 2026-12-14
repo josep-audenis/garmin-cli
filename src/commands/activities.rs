@@ -77,6 +77,11 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
             output::print(output, units, &activities, &COLUMNS)
         }
         Command::Download { ids, dir, zip } => {
+            // Before any request, so that a bad folder costs none.
+            fs::create_dir_all(dir).map_err(|source| Error::File {
+                path: dir.clone(),
+                source,
+            })?;
             for &id in ids {
                 let zip_path = dir.join(format!("{id}.zip"));
                 // The ZIP's name is known before the request, so an existing one costs none.
@@ -89,7 +94,11 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
                 } else if *zip {
                     save(&zip_path, &body)?;
                 } else {
-                    for (name, data) in unzip(id, &body)? {
+                    let files = unzip(id, &body)?;
+                    if files.is_empty() {
+                        eprintln!("No file for activity {id}.");
+                    }
+                    for (name, data) in files {
                         let path = dir.join(name);
                         if !kept(&path) {
                             save(&path, &data)?;
@@ -109,14 +118,15 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
     }
 }
 
-/// Largest file taken out of a ZIP. Activity files are far smaller.
-const MAX_FILE_BYTES: u64 = 256 << 20;
+/// Most bytes taken out of one ZIP, in all its files. Activity files are far smaller.
+const MAX_UNZIPPED_BYTES: u64 = 256 << 20;
 
 /// The files in a ZIP, by file name alone, so that no entry can be written outside the folder.
 fn unzip(id: u64, body: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
     let error = |reason: String| Error::Zip { id, reason };
     let mut archive = zip::ZipArchive::new(Cursor::new(body)).map_err(|e| error(e.to_string()))?;
     let mut files = Vec::new();
+    let mut left = MAX_UNZIPPED_BYTES;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| error(e.to_string()))?;
         if entry.is_dir() {
@@ -128,12 +138,12 @@ fn unzip(id: u64, body: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
             .ok_or_else(|| error(format!("unsafe file name {:?}", entry.name())))?;
         let mut data = Vec::new();
         (&mut entry)
-            .take(MAX_FILE_BYTES + 1)
+            .take(left + 1)
             .read_to_end(&mut data)
             .map_err(|e| error(e.to_string()))?;
-        if data.len() as u64 > MAX_FILE_BYTES {
-            return Err(error(format!("{} is larger than 256 MiB", name.display())));
-        }
+        left = left
+            .checked_sub(data.len() as u64)
+            .ok_or_else(|| error("its files are larger than 256 MiB".to_owned()))?;
         files.push((name, data));
     }
     Ok(files)
@@ -148,20 +158,23 @@ fn kept(path: &Path) -> bool {
     exists
 }
 
-/// Writes a temporary file and then links it into place, so that a failure leaves no partial
-/// file and an existing file is never replaced. Prints the path.
+/// Creates the file only if nothing is at `path`, so that an existing file is never replaced,
+/// and removes it again if writing fails. Prints the path.
 fn save(path: &Path, data: &[u8]) -> Result<(), Error> {
     let error = |source| Error::File {
         path: path.to_owned(),
         source,
     };
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".part");
-    let temporary = PathBuf::from(temporary);
-    fs::write(&temporary, data).map_err(error)?;
-    let linked = fs::hard_link(&temporary, path);
-    let _ = fs::remove_file(&temporary);
-    linked.map_err(error)?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(error)?;
+    if let Err(source) = file.write_all(data).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(error(source));
+    }
     writeln!(io::stdout(), "{}", path.display())?;
     Ok(())
 }
