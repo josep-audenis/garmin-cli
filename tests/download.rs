@@ -119,7 +119,8 @@ fn each_id_is_one_request() {
 
 #[test]
 fn a_bad_zip_writes_nothing() {
-    let unsafe_zip = zip(&[("../escaped.fit", b"x")]);
+    // The good file comes first, and is not written either.
+    let unsafe_zip = zip(&[("1.fit", b"ok"), ("../escaped.fit", b"x")]);
     let replies = vec![
         token("a", 86400),
         reply(200, unsafe_zip),
@@ -140,4 +141,83 @@ fn a_bad_zip_writes_nothing() {
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("activity 8"), "{}", stderr(&out));
     assert_eq!(fs::read_dir(folder(&garmin)).unwrap().count(), 0);
+}
+
+#[test]
+fn files_over_256_mib_in_all_are_refused() {
+    // Two entries that each fit, but not together. Zeros compress to almost nothing.
+    let half = vec![0; 130 << 20];
+    let body = zip(&[("a.fit", &half), ("b.fit", &half)]);
+    let garmin = Garmin::new("download-large", vec![token("a", 86400), reply(200, body)]);
+    let out = download(&garmin, &["7"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("larger than 256 MiB"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(fs::read_dir(folder(&garmin)).unwrap().count(), 0);
+}
+
+#[test]
+fn the_folder_is_made_or_checked_before_any_request() {
+    let body = zip(&[("7_ACTIVITY.fit", b"fit")]);
+    let garmin = Garmin::new(
+        "download-new-dir",
+        vec![token("a", 86400), reply(200, body)],
+    );
+    let dir = garmin.state_dir.join("new").join("folder");
+    let out = garmin.run(&[
+        "activities",
+        "download",
+        "7",
+        "--dir",
+        dir.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(fs::read(dir.join("7_ACTIVITY.fit")).unwrap(), b"fit");
+
+    // A file where the folder should be.
+    let garmin = Garmin::new("download-not-a-dir", vec![]);
+    fs::create_dir_all(&garmin.state_dir).unwrap();
+    let file = garmin.state_dir.join("file");
+    fs::write(&file, "").unwrap();
+    let out = garmin.run(&[
+        "activities",
+        "download",
+        "7",
+        "--dir",
+        file.to_str().unwrap(),
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(garmin.count(), 0);
+}
+
+#[test]
+fn absolute_and_windows_names_keep_only_the_file_name() {
+    let body = zip(&[("/abs/1.fit", b"one"), ("dir\\2.fit", b"two")]);
+    let garmin = Garmin::new("download-names", vec![token("a", 86400), reply(200, body)]);
+    let out = download(&garmin, &["7"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let mut names: Vec<String> = fs::read_dir(folder(&garmin))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["1.fit", "2.fit"]);
+}
+
+#[test]
+fn a_zip_without_files_says_so() {
+    let garmin = Garmin::new(
+        "download-empty-zip",
+        vec![token("a", 86400), reply(200, zip(&[]))],
+    );
+    let out = download(&garmin, &["7"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("No file for activity 7."),
+        "{}",
+        stderr(&out)
+    );
 }
