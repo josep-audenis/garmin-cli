@@ -1,4 +1,7 @@
-use jiff::{ZonedDateTime, civil::Date};
+use jiff::{
+    Timestamp, ZonedDateTime,
+    civil::{Date, DateTime},
+};
 use serde::Serialize;
 use serde_json::Number;
 
@@ -36,6 +39,14 @@ pub enum Command {
     /// Weight and body composition, from the last weigh-in of each day. Without dates, the last
     /// 90 days
     Weight(Args),
+    /// Heart rate through one day, every few minutes
+    HeartRate {
+        /// The day, as YYYY-MM-DD. The default is today
+        #[arg(long, value_name = "DATE")]
+        date: Option<Date>,
+        #[command(flatten)]
+        output: output::Args,
+    },
     /// Garmin's Fitness Age, the latest on or before a day
     FitnessAge {
         /// The day, as YYYY-MM-DD. The default is today
@@ -69,6 +80,11 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
             days.sort_by(|a, b| a.summary_date.cmp(&b.summary_date));
             let days: Vec<_> = days.into_iter().map(Weight::from).collect();
             output::print(&args.output, units, &days, &WEIGHT)
+        }
+        Command::HeartRate { date, output } => {
+            let date = date.unwrap_or_else(|| ZonedDateTime::now().date());
+            let samples = client.heart_rate(date)?.map(samples).unwrap_or_default();
+            output::print(output, units, &samples, &HEART_RATE)
         }
         Command::FitnessAge { date, output } => {
             let date = date.unwrap_or_else(|| ZonedDateTime::now().date());
@@ -436,6 +452,55 @@ const HYDRATION: [Column<Hydration>; 3] = [
     Column::left("DATE", |d| d.date.clone()),
     Column::right("ML", |d| text(&d.consumed_ml)),
     Column::right("GOAL ML", |d| text(&d.goal_ml)),
+];
+
+#[derive(Serialize)]
+struct Sample {
+    time: Option<String>,
+    hr_bpm: Option<f64>,
+}
+
+fn samples(day: models::DailyHeartRate) -> Vec<Sample> {
+    let column = |name: &str, default: usize| {
+        let descriptors = day
+            .heart_rate_value_descriptors
+            .as_deref()
+            .unwrap_or_default();
+        descriptors
+            .iter()
+            .find(|d| d.key.as_deref() == Some(name))
+            .and_then(|d| d.index)
+            .unwrap_or(default)
+    };
+    let (time, bpm) = (column("timestamp", 0), column("heartrate", 1));
+    // Local time minus GMT at the start of the day.
+    let parse = |text: &Option<String>| text.as_deref()?.parse::<DateTime>().ok();
+    let shift = parse(&day.start_timestamp_local)
+        .zip(parse(&day.start_timestamp_gmt))
+        .and_then(|(local, gmt)| i64::try_from(local.duration_since(gmt).as_millis()).ok());
+    let time_of = |millis: f64| {
+        let millis = millis as i64;
+        match shift {
+            Some(shift) => millis_with_offset(millis + shift, Some(millis)),
+            // Without an offset, GMT says so with a Z.
+            None => Timestamp::from_millisecond(millis)
+                .ok()
+                .map(|t| t.to_string()),
+        }
+    };
+    day.heart_rate_values
+        .unwrap_or_default()
+        .into_iter()
+        .map(|row| Sample {
+            time: row.get(time).copied().flatten().and_then(time_of),
+            hr_bpm: row.get(bpm).copied().flatten(),
+        })
+        .collect()
+}
+
+const HEART_RATE: [Column<Sample>; 2] = [
+    Column::left("TIME", |s| hour(&s.time)),
+    Column::right("HR", |s| s.hr_bpm.map(|hr| format!("{hr:.0}"))),
 ];
 
 #[derive(Serialize)]

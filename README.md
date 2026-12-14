@@ -73,6 +73,8 @@ garmin health hrv | stress | body-battery | steps
 garmin health respiration | spo2 | hydration
 garmin health weight --last 1y              # kilograms or pounds
 garmin health fitness-age
+garmin health heart-rate --date 2026-03-01   # every few minutes, in local time
+garmin profile zones
 
 garmin training summary                     # per sport, the last 28 days
 garmin training summary --main-sports       # trail and treadmill runs count as running
