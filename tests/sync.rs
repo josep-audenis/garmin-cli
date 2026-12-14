@@ -110,14 +110,13 @@ fn sync_keeps_a_year_then_fetches_the_last_week_again() {
     );
     // Garmin's JSON is kept as sent, under the day the activity started.
     let month = ago(100).strftime("%Y-%m").to_string();
-    // One folder per host.
-    let stored = std::fs::read_dir(garmin.state_dir.join("store"))
+    // One folder per host, next to its lock file.
+    let host = std::fs::read_dir(garmin.state_dir.join("store"))
         .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path()
-        .join(format!("activities/{month}.json"));
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.is_dir())
+        .unwrap();
+    let stored = host.join(format!("activities/{month}.json"));
     let text = std::fs::read_to_string(stored).unwrap();
     assert!(text.contains(r#""activityId":2"#), "{text}");
     assert!(text.contains(r#""distance":5000.0"#), "{text}");
