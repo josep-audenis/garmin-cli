@@ -120,17 +120,7 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
                     main_sport: t.parent,
                 })
                 .collect();
-            // Each main sport, then its sub-sports.
-            types.sort_by(|a, b| {
-                let group = |t: &ActivityType| {
-                    (
-                        t.main_sport.clone().or(t.sport.clone()),
-                        t.main_sport.is_some(),
-                        t.sport.clone(),
-                    )
-                };
-                group(a).cmp(&group(b))
-            });
+            types.sort_by(|a, b| group(a).cmp(&group(b)));
             output::print(output, units, &types, &TYPES)
         }
         Command::Get { id, output } => match client.activity(*id)? {
@@ -148,6 +138,16 @@ struct ActivityType {
     sport: Option<String>,
     /// `None` for a main sport.
     main_sport: Option<String>,
+}
+
+/// Sorts each main sport first, then its sub-sports.
+fn group(t: &ActivityType) -> (Option<&str>, bool, Option<&str>) {
+    let sport = t.sport.as_deref();
+    (
+        t.main_sport.as_deref().or(sport),
+        t.main_sport.is_some(),
+        sport,
+    )
 }
 
 const TYPES: [Column<ActivityType>; 2] = [

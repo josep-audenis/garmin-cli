@@ -309,7 +309,10 @@ fn types_list_each_main_sport_then_its_sub_sports() {
       {"key": "running", "parent": null},
       {"key": "treadmill_running", "parent": "running"}
     ]"#;
-    let garmin = garmin("activities-types", &[types, "[]"]);
+    let garmin = garmin(
+        "activities-types",
+        &[types, r#"[{"key": "running"}]"#, "[]"],
+    );
     let out = garmin.run(&["activities", "types", "--csv"]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(
@@ -322,6 +325,13 @@ fn types_list_each_main_sport_then_its_sub_sports() {
     );
 
     let out = garmin.run(&["activities", "types", "--json"]);
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "[\n  {\n    \"sport\": \"running\",\n    \"main_sport\": null\n  }\n]\n"
+    );
+
+    let out = garmin.run(&["activities", "types", "--json"]);
     assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stderr(&out).contains("No data."), "{}", stderr(&out));
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "[]\n");
 }

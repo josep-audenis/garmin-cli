@@ -90,8 +90,8 @@ Example: 1 km times of 200 s on 5 March and again on 20 March, and 210 s on 10 M
 
 These are computed by Garmin, on the watch or on its servers. This tool does not recompute or adjust them, and Garmin does not publish how most of them are made:
 
-- VO2 max (`performance vo2max`) and Fitness Age (`health fitness-age`).
-- Training load per activity (`activityTrainingLoad`), which `training load` adds up.
+- VO2 max (`performance vo2max`) and Fitness Age (`health fitness-age`). VO2 max is Garmin's precise value when it sends one, such as 52.4, so it can differ from the whole number Garmin Connect shows.
+- Training load per activity (`activityTrainingLoad`), which `training summary`, `training volume` and `training load` add up.
 - Sleep score, HRV, Body Battery, stress level, resting heart rate, respiration and SpO2 (`garmin health`).
 - Heart rate zones (`profile zones`) and the time in each zone per activity.
 - Body composition from a scale (`health weight`): BMI, body fat, body water, muscle mass and bone mass.
@@ -100,9 +100,10 @@ Garmin can revise these numbers later, for example after a device syncs. Two run
 
 ## Conversions
 
-These change only the unit or the clock, never the value:
+These change only the unit or the clock. JSON and CSV keep the full value. Tables round for display: for example, the shares in `training zones` are shown as whole numbers, so they can add up to 99 or 101.
 
-- **Weight.** Garmin sends grams. JSON and CSV show kilograms, grams divided by 1,000. With imperial units the table shows pounds, with 1 lb = 0.45359237 kg.
+- **Weight, muscle mass and bone mass.** Garmin sent grams on the account checked; its spec gives no unit. JSON and CSV show kilograms, grams divided by 1,000. With imperial units the table shows pounds, with 1 lb = 0.45359237 kg.
 - **Durations.** Garmin sends some durations, such as stress durations, in milliseconds. They are shown in seconds.
-- **Distance, elevation and speed.** JSON and CSV are always metric. With imperial units the table uses 1 mile = 1,609.344 m and 1 foot = 0.3048 m. Pace is the time for one kilometre or mile at the average speed.
-- **Heart rate samples** (`health heart-rate`). Garmin sends each sample in GMT, plus the start of the day in GMT and in local time. The difference between those two is applied to every sample of the day. Garmin sends no time zone, so on a day the clocks change, local times after the change are an hour off. The moment itself is right.
+- **Distance, elevation and speed.** JSON and CSV are always metric, with speed in m/s. With imperial units the table uses 1 mile = 1,609.344 m and 1 foot = 0.3048 m. Tables show speed in km/h or mph, each with the pace at that speed: the time for one kilometre or mile.
+- **Start and end times** (activities and sleep). Garmin sends each time both in local time and in GMT. The offset shown, such as `+01:00`, is their difference. Without a GMT time, the time is shown without an offset.
+- **Heart rate samples** (`health heart-rate`). Garmin sends each sample in GMT, plus the start of the day in GMT and in local time. The difference between those two is applied to every sample of the day. Without those two times, samples are shown in GMT, with a `Z`. Garmin sends no time zone, so on a day the clocks change, or you change time zones, local times after the change are off by that change. The moment itself is right.

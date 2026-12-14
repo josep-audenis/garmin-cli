@@ -25,6 +25,7 @@ const VO2MAX_DAYS: i32 = 365;
 const WEIGHT_DAYS: i32 = 365;
 
 /// Garmin's activity types without a parent, on 2026-12-12. The other 139 are below one of these.
+/// `garmin activities types` shows the current list: those with no main sport belong here.
 const MAIN_SPORTS: [&str; 16] = [
     "cycling",
     "diving",
