@@ -65,10 +65,17 @@ You can also download an archive from the [releases page](https://github.com/jos
 
 ```
 echo 'eval "$(garmin completion bash)"' >> ~/.bashrc
-echo 'garmin completion fish | source' >> ~/.config/fish/config.fish
+garmin completion fish > ~/.config/fish/completions/garmin.fish
 ```
 
-In zsh, save `garmin completion zsh` as `_garmin` in a folder on your `$fpath`. In PowerShell, add `garmin completion powershell | Out-String | Invoke-Expression` to your `$PROFILE`.
+In zsh, save the script as `_garmin` in a folder that is on `fpath` before `compinit` runs, for example `~/.zfunc`:
+
+```
+mkdir -p ~/.zfunc && garmin completion zsh > ~/.zfunc/_garmin
+echo 'fpath=(~/.zfunc $fpath)' >> ~/.zshrc
+```
+
+In PowerShell, add `garmin completion powershell | Out-String | Invoke-Expression` to your `$PROFILE`.
 
 ## Log in
 
@@ -79,7 +86,7 @@ The key is saved in your system's credential store: macOS Keychain, Windows Cred
 
 On a computer without a credential store, such as many Linux servers, set `GARMIN_PERSONAL_API_KEY`, or save the key in a plain file that only you can read with `garmin auth login --insecure-storage`.
 
-`garmin auth status` shows where the key is. `garmin auth logout` deletes it from your computer. If something does not work, `garmin doctor` checks the key, the settings and the folders without sending a request to Garmin.
+`garmin auth status` shows where the key is. `garmin auth logout` deletes it from your computer. If something does not work, `garmin doctor` checks the key and the settings, and shows the folders it uses, without sending a request to Garmin.
 
 ## Use
 
@@ -131,7 +138,7 @@ When the output is piped, the default is tab-separated columns without a header.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success, even if there is no data |
-| 1 | Something else went wrong |
+| 1 | Something else went wrong, or `garmin doctor` found a problem |
 | 2 | Wrong usage |
 | 4 | No key, or Garmin rejected it |
 | 5 | Garmin is limiting requests |
