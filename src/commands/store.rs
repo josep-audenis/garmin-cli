@@ -1,5 +1,6 @@
 //! `garmin store`: what `garmin sync` keeps.
 
+use jiff::{Timestamp, tz::TimeZone};
 use serde::Serialize;
 
 use crate::{
@@ -20,19 +21,24 @@ pub enum Command {
 #[derive(Serialize)]
 struct Kind {
     kind: String,
-    from: String,
-    to: String,
+    first_date: String,
+    last_date: String,
+    /// Can include records outside those days, left by an interrupted sync.
     records: usize,
+    /// In UTC, with a `Z`.
     synced_at: String,
 }
 
 const COLUMNS: [Column<Kind>; 5] = [
     Column::left("KIND", |k| Some(k.kind.clone())),
-    Column::left("FROM", |k| Some(k.from.clone())),
-    Column::left("TO", |k| Some(k.to.clone())),
+    Column::left("FROM", |k| Some(k.first_date.clone())),
+    Column::left("TO", |k| Some(k.last_date.clone())),
     Column::right("RECORDS", |k| Some(k.records.to_string())),
+    // Local time, to the minute.
     Column::left("SYNCED", |k| {
-        k.synced_at.get(..16).map(|t| t.replace('T', " "))
+        let time: Timestamp = k.synced_at.parse().ok()?;
+        let local = time.to_zoned_datetime(TimeZone::system());
+        Some(local.strftime("%Y-%m-%d %H:%M").to_string())
     }),
 ];
 
@@ -45,8 +51,8 @@ pub fn run(store: &Store, units: Units, command: &Command) -> Result<(), Error> 
                 kinds.push(Kind {
                     records: store.records(&kind)?.len(),
                     kind,
-                    from: covered.from.to_string(),
-                    to: covered.to.to_string(),
+                    first_date: covered.from.to_string(),
+                    last_date: covered.to.to_string(),
                     synced_at: covered.synced_at.to_string(),
                 });
             }

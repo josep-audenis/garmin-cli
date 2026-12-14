@@ -2,11 +2,12 @@
 
 use std::{
     collections::BTreeMap,
-    fs, io,
+    fs::{self, File},
+    io,
     path::{Path, PathBuf},
 };
 
-use jiff::{Timestamp, ToSpan, civil::Date};
+use jiff::{Timestamp, ToSpan, ZonedDateTime, civil::Date};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -44,6 +45,28 @@ impl Store {
         &self.dir
     }
 
+    /// Held until the returned file is dropped, so that two syncs, or a sync and a clear, never
+    /// write at the same time. The lock file is next to the store, so that clear keeps it.
+    pub fn lock(&self) -> Result<File, Error> {
+        let path = self.dir.with_extension("lock");
+        let open = || {
+            if let Some(dir) = path.parent() {
+                create_dir(dir)?;
+            }
+            let file = File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)?;
+            file.lock()?;
+            Ok(file)
+        };
+        open().map_err(|source| Error::File {
+            path: path.clone(),
+            source,
+        })
+    }
+
     /// What has been fetched, by kind.
     pub fn coverage(&self) -> Result<BTreeMap<String, Covered>, Error> {
         let path = self.dir.join("sync.json");
@@ -76,7 +99,11 @@ impl Store {
         records: Vec<(Date, Value)>,
     ) -> Result<(), Error> {
         let mut by_month: BTreeMap<String, Vec<(Date, Value)>> = BTreeMap::new();
-        for (date, record) in records {
+        // Days outside the window are not cleared, so their records would be stored twice.
+        for (date, record) in records
+            .into_iter()
+            .filter(|(date, _)| (from..=to).contains(date))
+        {
             by_month
                 .entry(month(date))
                 .or_default()
@@ -99,6 +126,9 @@ impl Store {
             }
         }
 
+        // Days that have not happened yet are not covered, even if a wrong clock stored them.
+        let today = ZonedDateTime::now().date();
+        let to = to.min(today);
         let mut coverage = self.coverage()?;
         let covered = match coverage.get(kind) {
             // Only touching or overlapping days make one interval. Otherwise claim the new days only.
@@ -106,7 +136,7 @@ impl Store {
                 if from <= old.to.tomorrow().unwrap_or(old.to)
                     && to >= old.from.yesterday().unwrap_or(old.from) =>
             {
-                (old.from.min(from), old.to.max(to))
+                (old.from.min(from), old.to.min(today).max(to))
             }
             _ => (from, to),
         };
@@ -165,6 +195,7 @@ impl Store {
 
     /// Deletes the whole store. Returns whether there was one.
     pub fn clear(&self) -> Result<bool, Error> {
+        let _lock = self.lock()?;
         match fs::remove_dir_all(&self.dir) {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -199,7 +230,7 @@ fn read<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<Option<T>, Error> {
 fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), Error> {
     let result = (|| {
         if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
+            create_dir(dir)?;
         }
         api::write_private(path, &serde_json::to_vec(value)?)
     })();
@@ -207,6 +238,15 @@ fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), Error> {
         path: path.to_owned(),
         source,
     })
+}
+
+/// On Unix, readable only by the user, because the names show which months have data.
+fn create_dir(dir: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
 }
 
 fn remove(path: &Path) -> Result<(), Error> {
@@ -283,5 +323,34 @@ mod tests {
         assert!(store.clear().unwrap());
         assert!(!store.clear().unwrap());
         assert!(store.coverage().unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_the_windows_days_are_stored() {
+        let store = store("window");
+        let day = |d| date(2026, 3, d);
+        // The same month, but before the window, so its day is not cleared.
+        let records = vec![(day(5), json!({"id": 1})), (day(12), json!({"id": 2}))];
+        store
+            .save("activities", (day(10), day(20)), records)
+            .unwrap();
+        assert_eq!(
+            store.records("activities").unwrap(),
+            [(day(12), json!({"id": 2}))]
+        );
+        store.clear().unwrap();
+    }
+
+    #[test]
+    fn days_in_the_future_are_never_covered() {
+        let store = store("future");
+        let today = ZonedDateTime::now().date();
+        let window = (
+            today.saturating_sub(1.day()),
+            today.saturating_add(7.days()),
+        );
+        store.save("activities", window, vec![]).unwrap();
+        assert_eq!(store.coverage().unwrap()["activities"].to, today);
+        store.clear().unwrap();
     }
 }

@@ -72,8 +72,8 @@ fn run(cli: &Cli) -> Result<(), Error> {
         Command::Profile(command) => {
             commands::profile::run(&context.connect()?, context.units, command)
         }
-        Command::Sync(args) => commands::sync::run(&context.connect()?, &context.store(), args),
-        Command::Store(command) => commands::store::run(&context.store(), context.units, command),
+        Command::Sync(args) => commands::sync::run(&context.connect()?, &context.store()?, args),
+        Command::Store(command) => commands::store::run(&context.store()?, context.units, command),
         Command::Doctor => commands::doctor::run(&context, config, config_error.as_ref()),
         Command::Completion { shell } => completion(*shell),
         Command::Config(command) => commands::config::run(config, command),
@@ -107,9 +107,13 @@ impl Context {
     }
 
     /// The history of this host. One per host, so that global and China data never mix.
-    fn store(&self) -> store::Store {
+    fn store(&self) -> Result<store::Store, Error> {
+        // The host names a folder that clear deletes, so it must be one we know.
+        if !api::is_allowed(&self.base_url) {
+            return Err(api::Error::BaseUrl.into());
+        }
         let host = credentials::host(self).replace(':', "-");
-        store::Store::new(self.store_dir.join(host))
+        Ok(store::Store::new(self.store_dir.join(host)))
     }
 
     /// A client for the user's own key.

@@ -329,7 +329,8 @@ impl Reply {
 }
 
 /// Garmin's two hosts, and this computer for tests.
-fn is_allowed(base_url: &str) -> bool {
+/// Garmin's two hosts, or a local test server.
+pub fn is_allowed(base_url: &str) -> bool {
     [GLOBAL_HOST, CHINA_HOST].contains(&base_url)
         || base_url
             .strip_prefix("http://127.0.0.1:")
