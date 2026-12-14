@@ -1,3 +1,9 @@
+use std::{
+    fs,
+    io::{self, Cursor, Read, Write},
+    path::{Path, PathBuf},
+};
+
 use clap::builder::NonEmptyStringValueParser;
 use serde::Serialize;
 
@@ -34,6 +40,18 @@ pub enum Command {
         #[command(flatten)]
         output: output::Args,
     },
+    /// Save the file each activity was recorded in, such as a FIT file. Existing files are kept
+    Download {
+        /// IDs, as shown by `garmin activities list`
+        #[arg(required = true)]
+        ids: Vec<u64>,
+        /// Folder to save in
+        #[arg(long, value_name = "PATH", default_value = ".")]
+        dir: PathBuf,
+        /// Save Garmin's ZIP as it is, instead of the files in it
+        #[arg(long)]
+        zip: bool,
+    },
 }
 
 pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error> {
@@ -58,6 +76,29 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
             let activities: Vec<_> = activities.into_iter().map(Activity::from).collect();
             output::print(output, units, &activities, &COLUMNS)
         }
+        Command::Download { ids, dir, zip } => {
+            for &id in ids {
+                let zip_path = dir.join(format!("{id}.zip"));
+                // The ZIP's name is known before the request, so an existing one costs none.
+                if *zip && kept(&zip_path) {
+                    continue;
+                }
+                let body = client.download(id)?;
+                if body.is_empty() {
+                    eprintln!("No file for activity {id}.");
+                } else if *zip {
+                    save(&zip_path, &body)?;
+                } else {
+                    for (name, data) in unzip(id, &body)? {
+                        let path = dir.join(name);
+                        if !kept(&path) {
+                            save(&path, &data)?;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
         Command::Get { id, output } => match client.activity(*id)? {
             Some(activity) => output::print_one(output, units, &Detail::from(activity), &DETAIL),
             None => {
@@ -66,6 +107,63 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
             }
         },
     }
+}
+
+/// Largest file taken out of a ZIP. Activity files are far smaller.
+const MAX_FILE_BYTES: u64 = 256 << 20;
+
+/// The files in a ZIP, by file name alone, so that no entry can be written outside the folder.
+fn unzip(id: u64, body: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>, Error> {
+    let error = |reason: String| Error::Zip { id, reason };
+    let mut archive = zip::ZipArchive::new(Cursor::new(body)).map_err(|e| error(e.to_string()))?;
+    let mut files = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|e| error(e.to_string()))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry
+            .enclosed_name()
+            .and_then(|path| path.file_name().map(PathBuf::from))
+            .ok_or_else(|| error(format!("unsafe file name {:?}", entry.name())))?;
+        let mut data = Vec::new();
+        (&mut entry)
+            .take(MAX_FILE_BYTES + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| error(e.to_string()))?;
+        if data.len() as u64 > MAX_FILE_BYTES {
+            return Err(error(format!("{} is larger than 256 MiB", name.display())));
+        }
+        files.push((name, data));
+    }
+    Ok(files)
+}
+
+/// True, with a message, if `path` exists and so is not replaced.
+fn kept(path: &Path) -> bool {
+    let exists = path.exists();
+    if exists {
+        eprintln!("Kept {}, which already exists.", path.display());
+    }
+    exists
+}
+
+/// Writes a temporary file and then links it into place, so that a failure leaves no partial
+/// file and an existing file is never replaced. Prints the path.
+fn save(path: &Path, data: &[u8]) -> Result<(), Error> {
+    let error = |source| Error::File {
+        path: path.to_owned(),
+        source,
+    };
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".part");
+    let temporary = PathBuf::from(temporary);
+    fs::write(&temporary, data).map_err(error)?;
+    let linked = fs::hard_link(&temporary, path);
+    let _ = fs::remove_file(&temporary);
+    linked.map_err(error)?;
+    writeln!(io::stdout(), "{}", path.display())?;
+    Ok(())
 }
 
 /// Public contract of `--json` and `--csv`. Adding a field is fine, renaming or removing is not.

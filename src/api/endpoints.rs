@@ -99,6 +99,11 @@ impl Client {
         Ok(self.get_json(path, &[])?.unwrap_or_default())
     }
 
+    /// The activity's original file, in a ZIP.
+    pub fn download(&self, id: u64) -> Result<Vec<u8>, Error> {
+        self.get(&format!("/download-service/files/activity/{id}"), &[])
+    }
+
     pub fn activity(&self, id: u64) -> Result<Option<ActivityDetail>, Error> {
         self.get_json(&format!("/activity-service/activity/{id}"), &[])
     }

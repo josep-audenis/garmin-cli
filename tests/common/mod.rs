@@ -23,10 +23,10 @@ pub const TOKEN_LINE: &str =
 pub struct Reply {
     pub status: u16,
     pub headers: &'static str,
-    pub body: String,
+    pub body: Vec<u8>,
 }
 
-pub fn reply(status: u16, body: impl Into<String>) -> Reply {
+pub fn reply(status: u16, body: impl Into<Vec<u8>>) -> Reply {
     Reply {
         status,
         headers: "",
@@ -80,9 +80,10 @@ impl Garmin {
                 let length = body.len();
                 write!(
                     stream,
-                    "HTTP/1.1 {status} X\r\nConnection: close\r\nContent-Length: {length}\r\n{headers}\r\n{body}"
+                    "HTTP/1.1 {status} X\r\nConnection: close\r\nContent-Length: {length}\r\n{headers}\r\n"
                 )
                 .unwrap();
+                stream.write_all(&body).unwrap();
             }
         });
         Self {

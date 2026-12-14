@@ -184,7 +184,7 @@ fn a_short_wait_is_waited_out_once() {
     let busy = || Reply {
         status: 429,
         headers: "Retry-After: 1\r\n",
-        body: String::new(),
+        body: Vec::new(),
     };
     let garmin = Garmin::new(
         "short-wait",
@@ -250,7 +250,7 @@ fn redirects_are_not_followed() {
     let redirect = Reply {
         status: 302,
         headers: location.leak(),
-        body: String::new(),
+        body: Vec::new(),
     };
     let garmin = Garmin::new("redirect", vec![token("a", 86400), redirect]);
     assert_eq!(garmin.run(&["api", "a"]).status.code(), Some(1));
