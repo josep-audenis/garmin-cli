@@ -6,6 +6,7 @@ rust-version = "1.89"
 description = "Unofficial command-line tool for your own Garmin Connect data. Not affiliated with Garmin."
 license = "MIT"
 repository = "https://github.com/josep-audenis/garmin-cli"
+homepage = "https://github.com/josep-audenis/garmin-cli"
 readme = "README.md"
 keywords = ["garmin", "cli", "fitness", "running", "health"]
 categories = ["command-line-utilities"]

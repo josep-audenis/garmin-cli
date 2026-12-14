@@ -12,7 +12,11 @@ targets = [
     "x86_64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc",
 ]
-installers = ["shell", "powershell"]
+installers = ["shell", "powershell", "homebrew"]
+# Formulas go to this repository on each release. Needs the HOMEBREW_TAP_TOKEN secret: a token
+# that can write to it and to nothing else.
+tap = "josep-audenis/homebrew-tap"
+publish-jobs = ["homebrew"]
 install-path = "CARGO_HOME"
 install-updater = false
 # Proves that a download was released from this repository. Not for pull request builds, or they
