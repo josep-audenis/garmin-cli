@@ -38,8 +38,10 @@ struct Kind {
     fetch: fn(&Client, Date, Date) -> Result<Records, Error>,
 }
 
-/// In the order they are fetched. Windows match each endpoint's days per request, so that every
-/// request is saved before the next, except activities, which come in pages.
+/// In the order they are fetched: cheapest first, so that a rate limit while backfilling sleep,
+/// which takes a request per 31 days, leaves the others complete. Windows match each endpoint's
+/// days per request, so that every request is saved before the next, except activities, which come
+/// in pages.
 const KINDS: [Kind; 6] = [
     Kind {
         name: "activities",
@@ -48,43 +50,43 @@ const KINDS: [Kind; 6] = [
     },
     Kind {
         name: "daily",
-        days: 365,
+        days: api::SUMMARY_DAYS,
         fetch: |client, from, to| {
             let records = client.daily_summaries_json((from, to))?;
-            Ok(dated(records, &[&["calendarDate"]], from, to))
-        },
-    },
-    Kind {
-        name: "sleep",
-        days: 31,
-        fetch: |client, from, to| {
-            let records = client.sleep_json((from, to))?;
-            Ok(dated(records, &[&["calendarDate"]], from, to))
-        },
-    },
-    Kind {
-        name: "hrv",
-        days: 180,
-        fetch: |client, from, to| {
-            let records = client.hrv_json((from, to))?;
-            Ok(dated(records, &[&["calendarDate"]], from, to))
+            Ok(dated("daily", records, &[&["calendarDate"]], (from, to)))
         },
     },
     Kind {
         name: "weight",
-        days: 365,
+        days: api::WEIGHT_DAYS,
         fetch: |client, from, to| {
             let records = client.weight_json((from, to))?;
-            Ok(dated(records, &[&["summaryDate"]], from, to))
+            Ok(dated("weight", records, &[&["summaryDate"]], (from, to)))
         },
     },
     Kind {
         name: "vo2max",
-        days: 365,
+        days: api::VO2MAX_DAYS,
         fetch: |client, from, to| {
             let records = client.vo2max_json((from, to))?;
             let paths: &[&[&str]] = &[&["generic", "calendarDate"], &["cycling", "calendarDate"]];
-            Ok(dated(records, paths, from, to))
+            Ok(dated("vo2max", records, paths, (from, to)))
+        },
+    },
+    Kind {
+        name: "hrv",
+        days: api::HRV_DAYS,
+        fetch: |client, from, to| {
+            let records = client.hrv_json((from, to))?;
+            Ok(dated("hrv", records, &[&["calendarDate"]], (from, to)))
+        },
+    },
+    Kind {
+        name: "sleep",
+        days: api::SLEEP_DAYS,
+        fetch: |client, from, to| {
+            let records = client.sleep_json((from, to))?;
+            Ok(dated("sleep", records, &[&["calendarDate"]], (from, to)))
         },
     },
 ];
@@ -99,6 +101,7 @@ pub fn run(client: &Client, store: &Store, args: &Args) -> Result<(), Error> {
     }
     let _lock = store.lock()?;
     let coverage = store.coverage()?;
+    let mut skipped = 0;
     for kind in &KINDS {
         let windows = plan(coverage.get(kind.name), since, today, kind.days);
         if windows.len() > 20 {
@@ -109,27 +112,57 @@ pub fn run(client: &Client, store: &Store, args: &Args) -> Result<(), Error> {
             );
         }
         let mut stored = 0;
+        let mut failed = None;
         for window in windows {
-            let records = (kind.fetch)(client, window.0, window.1).inspect_err(|e| {
-                eprintln!(
-                    "Stopped while fetching {}. What was fetched before is kept.",
-                    kind.name
-                );
-                if matches!(e, Error::Api(api::Error::RateLimited { .. })) {
-                    eprintln!("Run garmin sync again later to continue.");
+            let records = match (kind.fetch)(client, window.0, window.1) {
+                Ok(records) => records,
+                Err(e) => {
+                    failed = Some(e);
+                    break;
                 }
-            })?;
+            };
             stored += records.len();
             store.save(kind.name, window, records).inspect_err(|_| {
                 eprintln!("If a store file is damaged, garmin store clear deletes the store.");
             })?;
+        }
+        if let Some(e) = failed {
+            eprintln!(
+                "Stopped while fetching {}. What was fetched before is kept.",
+                kind.name
+            );
+            // A kind that Garmin refuses for this account must not keep the others from syncing.
+            if !only_this_kind(&e) {
+                if matches!(e, Error::Api(api::Error::RateLimited { .. })) {
+                    eprintln!("Run garmin sync again later to continue.");
+                }
+                return Err(e);
+            }
+            eprintln!("{}: {e}", kind.name);
+            skipped += 1;
         }
         match store.coverage()?.get(kind.name) {
             Some(c) => eprintln!("{}: {} to {}, {stored} fetched", kind.name, c.from, c.to),
             None => eprintln!("{}: nothing to fetch", kind.name),
         }
     }
-    Ok(())
+    match skipped {
+        0 => Ok(()),
+        n => Err(Error::Problems(n)),
+    }
+}
+
+/// Errors that say Garmin will not answer this kind, rather than that it will not answer at all.
+fn only_this_kind(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Api(
+            api::Error::Status {
+                status: 400..=499,
+                ..
+            } | api::Error::Unexpected { .. }
+        )
+    )
 }
 
 /// The windows to fetch, in an order that keeps the stored days one interval: forward from the
@@ -179,13 +212,18 @@ fn backward(from: Date, to: Date, days: i32) -> Vec<(Date, Date)> {
     windows
 }
 
-/// Files each record under the first date found at one of `paths`, keeping the window's days.
-fn dated(records: Vec<Value>, paths: &[&[&str]], from: Date, to: Date) -> Records {
+/// Files each record under the latest date found at `paths`, keeping the window's days. The
+/// latest, because an older date in a record is a value carried forward, and whichever window
+/// asked for the record's own day is the one that gets it.
+fn dated(kind: &str, records: Vec<Value>, paths: &[&[&str]], (from, to): (Date, Date)) -> Records {
     let date = |record: &Value| {
-        paths.iter().find_map(|path| {
-            let field = path.iter().try_fold(record, |value, key| value.get(key))?;
-            field.as_str()?.get(..10)?.parse().ok()
-        })
+        paths
+            .iter()
+            .filter_map(|path| {
+                let field = path.iter().try_fold(record, |value, key| value.get(key))?;
+                field.as_str()?.get(..10)?.parse::<Date>().ok()
+            })
+            .max()
     };
     let mut undated = 0;
     let mut kept = Vec::new();
@@ -197,7 +235,7 @@ fn dated(records: Vec<Value>, paths: &[&[&str]], from: Date, to: Date) -> Record
         }
     }
     if undated > 0 {
-        eprintln!("Left out {undated} records without a date.");
+        eprintln!("Left out {undated} {kind} records without a date.");
     }
     kept
 }
@@ -298,20 +336,25 @@ mod tests {
     }
 
     #[test]
-    fn records_are_dated_by_the_first_field_found() {
+    fn records_are_dated_by_the_latest_date_in_them() {
         let day = |d| date(2026, 3, d);
         let records = vec![
             serde_json::json!({"generic": {"calendarDate": "2026-03-02"}}),
             serde_json::json!({"generic": null, "cycling": {"calendarDate": "2026-03-03"}}),
             serde_json::json!({"cycling": {"calendarDate": "2026-04-01"}}),
             serde_json::json!({"other": 1}),
+            // Running carried forward from February, cycling from today.
+            serde_json::json!({
+                "generic": {"calendarDate": "2026-02-26"},
+                "cycling": {"calendarDate": "2026-03-04"}
+            }),
         ];
         let paths: &[&[&str]] = &[&["generic", "calendarDate"], &["cycling", "calendarDate"]];
-        let days: Vec<_> = dated(records, paths, day(1), day(31))
+        let days: Vec<_> = dated("vo2max", records, paths, (day(1), day(31)))
             .into_iter()
             .map(|(day, _)| day)
             .collect();
-        assert_eq!(days, [day(2), day(3)]);
+        assert_eq!(days, [day(2), day(3), day(4)]);
     }
 
     #[test]

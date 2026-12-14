@@ -16,14 +16,14 @@ use super::{
 const ACTIVITIES_PER_PAGE: usize = 99;
 
 /// Documented limits on the days in one request.
-const SUMMARY_DAYS: i32 = 365;
-const SLEEP_DAYS: i32 = 31;
+pub const SUMMARY_DAYS: i32 = 365;
+pub const SLEEP_DAYS: i32 = 31;
 /// Not documented. This many worked on 2026-12-12; more was not tried.
-const HRV_DAYS: i32 = 180;
+pub const HRV_DAYS: i32 = 180;
 /// Not documented. This many worked on 2026-12-14; more was not tried.
-const VO2MAX_DAYS: i32 = 365;
+pub const VO2MAX_DAYS: i32 = 365;
 /// Not documented. This many worked on 2026-12-14; more was not tried.
-const WEIGHT_DAYS: i32 = 365;
+pub const WEIGHT_DAYS: i32 = 365;
 
 /// Garmin's activity types without a parent, on 2026-12-12. The other 139 are below one of these.
 /// `garmin activities types` shows the current list: those with no main sport belong here.
@@ -141,7 +141,6 @@ impl Client {
         range: (Date, Date),
     ) -> Result<Vec<T>, Error> {
         #[derive(Deserialize)]
-        #[serde(bound = "T: DeserializeOwned")]
         struct Page<T> {
             data: Option<Vec<T>>,
         }
@@ -177,7 +176,7 @@ impl Client {
 
     fn hrv_pages<T: DeserializeOwned>(&self, range: (Date, Date)) -> Result<Vec<T>, Error> {
         #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase", bound = "T: DeserializeOwned")]
+        #[serde(rename_all = "camelCase")]
         struct Page<T> {
             hrv_summaries: Option<Vec<T>>,
         }
@@ -214,7 +213,7 @@ impl Client {
 
     fn weight_pages<T: DeserializeOwned>(&self, range: (Date, Date)) -> Result<Vec<T>, Error> {
         #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase", bound = "T: DeserializeOwned")]
+        #[serde(rename_all = "camelCase")]
         struct Page<T> {
             daily_weight_summaries: Option<Vec<T>>,
         }
