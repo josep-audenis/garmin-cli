@@ -2,7 +2,9 @@
 
 Names and units of JSON and CSV fields do not change within a major version. Before 1.0, a change to them is listed here.
 
-## Unreleased
+## 0.2.0
+
+Training totals, bests and VO2 max, more health data, activity file downloads, and new ways to install. No JSON or CSV field of 0.1.0 changed. Nutrition, menstrual cycle and workouts are left out, because no real data was available to check them against.
 
 - `garmin training`: totals per sport, week or month, time in heart rate zones, and Garmin's training load with 7-day and 28-day averages. Each computed number is defined in `docs/metrics.md`.
 - `garmin health respiration`, `spo2` and `hydration`, per day from the daily summaries, a year per request.
