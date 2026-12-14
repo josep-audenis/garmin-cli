@@ -300,3 +300,28 @@ fn get_shows_one_activity() {
     let line = "GET /activity-service/activity/101 HTTP/1.1";
     assert_eq!(garmin.request_lines()[1..], [line; 5]);
 }
+
+#[test]
+fn types_list_each_main_sport_then_its_sub_sports() {
+    let types = r#"[
+      {"key": "trail_running", "parent": "running"},
+      {"key": "cycling"},
+      {"key": "running", "parent": null},
+      {"key": "treadmill_running", "parent": "running"}
+    ]"#;
+    let garmin = garmin("activities-types", &[types, "[]"]);
+    let out = garmin.run(&["activities", "types", "--csv"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "sport,main_sport\ncycling,\nrunning,\ntrail_running,running\ntreadmill_running,running\n"
+    );
+    assert_eq!(
+        garmin.request_lines().pop().unwrap(),
+        "GET /activity-service/activity/activityTypes/simple HTTP/1.1"
+    );
+
+    let out = garmin.run(&["activities", "types", "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "[]\n");
+}

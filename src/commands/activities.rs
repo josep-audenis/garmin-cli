@@ -40,6 +40,9 @@ pub enum Command {
         #[command(flatten)]
         output: output::Args,
     },
+    /// Every activity type, such as trail_running, with its main sport. These are the names
+    /// `--sport` takes
+    Types(output::Args),
     /// Save the file each activity was recorded in, such as a FIT file. Existing files are kept
     Download {
         /// IDs, as shown by `garmin activities list`
@@ -108,6 +111,28 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
             }
             Ok(())
         }
+        Command::Types(output) => {
+            let mut types: Vec<_> = client
+                .activity_types()?
+                .into_iter()
+                .map(|t| ActivityType {
+                    sport: t.key,
+                    main_sport: t.parent,
+                })
+                .collect();
+            // Each main sport, then its sub-sports.
+            types.sort_by(|a, b| {
+                let group = |t: &ActivityType| {
+                    (
+                        t.main_sport.clone().or(t.sport.clone()),
+                        t.main_sport.is_some(),
+                        t.sport.clone(),
+                    )
+                };
+                group(a).cmp(&group(b))
+            });
+            output::print(output, units, &types, &TYPES)
+        }
         Command::Get { id, output } => match client.activity(*id)? {
             Some(activity) => output::print_one(output, units, &Detail::from(activity), &DETAIL),
             None => {
@@ -117,6 +142,18 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
         },
     }
 }
+
+#[derive(Serialize)]
+struct ActivityType {
+    sport: Option<String>,
+    /// `None` for a main sport.
+    main_sport: Option<String>,
+}
+
+const TYPES: [Column<ActivityType>; 2] = [
+    Column::left("SPORT", |t| t.sport.clone()),
+    Column::left("MAIN SPORT", |t| t.main_sport.clone()),
+];
 
 /// Most bytes taken out of one ZIP, in all its files. Activity files are far smaller.
 const MAX_UNZIPPED_BYTES: u64 = 256 << 20;
