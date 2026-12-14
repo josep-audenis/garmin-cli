@@ -4,6 +4,8 @@
 
 All of them come from one list of activities, so they cost few requests.
 
+Every other number is Garmin's, shown as Garmin sends it. The last section lists those, and the unit conversions this tool makes.
+
 ## Common rules
 
 - **Day.** An activity belongs to the day it started, in the local time of the activity.
@@ -83,3 +85,24 @@ Limits:
 - A distance without a time in any activity is left out.
 
 Example: 1 km times of 200 s on 5 March and again on 20 March, and 210 s on 10 March, give 200 s on 5 March.
+
+## Garmin's numbers
+
+These are computed by Garmin, on the watch or on its servers. This tool does not recompute or adjust them, and Garmin does not publish how most of them are made:
+
+- VO2 max (`performance vo2max`) and Fitness Age (`health fitness-age`).
+- Training load per activity (`activityTrainingLoad`), which `training load` adds up.
+- Sleep score, HRV, Body Battery, stress level, resting heart rate, respiration and SpO2 (`garmin health`).
+- Heart rate zones (`profile zones`) and the time in each zone per activity.
+- Body composition from a scale (`health weight`): BMI, body fat, body water, muscle mass and bone mass.
+
+Garmin can revise these numbers later, for example after a device syncs. Two runs of the same command can then differ.
+
+## Conversions
+
+These change only the unit or the clock, never the value:
+
+- **Weight.** Garmin sends grams. JSON and CSV show kilograms, grams divided by 1,000. With imperial units the table shows pounds, with 1 lb = 0.45359237 kg.
+- **Durations.** Garmin sends some durations, such as stress durations, in milliseconds. They are shown in seconds.
+- **Distance, elevation and speed.** JSON and CSV are always metric. With imperial units the table uses 1 mile = 1,609.344 m and 1 foot = 0.3048 m. Pace is the time for one kilometre or mile at the average speed.
+- **Heart rate samples** (`health heart-rate`). Garmin sends each sample in GMT, plus the start of the day in GMT and in local time. The difference between those two is applied to every sample of the day. Garmin sends no time zone, so on a day the clocks change, local times after the change are an hour off. The moment itself is right.
