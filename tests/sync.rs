@@ -38,6 +38,11 @@ fn empty(count: usize) -> Vec<Reply> {
     (0..count).map(|_| reply(200, "")).collect()
 }
 
+/// Garmin's list of activity types, which a first sync fetches last.
+fn types() -> Vec<Reply> {
+    vec![reply(200, r#"[{"key": "running", "parent": null}]"#)]
+}
+
 /// `replies` after the token.
 fn garmin(test: &str, replies: Vec<Vec<Reply>>) -> Garmin {
     let mut all = vec![token("a", 86400)];
@@ -90,7 +95,8 @@ fn sync_keeps_a_year_then_fetches_the_last_week_again() {
         "sync",
         vec![
             vec![reply(200, first.as_str())],
-            empty(19),
+            empty(18),
+            types(),
             vec![reply(200, second.as_str())],
             empty(5),
         ],
@@ -155,7 +161,8 @@ fn an_interrupted_sync_continues_where_it_stopped() {
             // The 500 stops the first run before the other kinds. The second fetches their 501
             // days: 2 for daily, weight and VO2 max each, 3 for HRV and 17 for sleep, then 1 for
             // the activity types.
-            empty(27),
+            empty(26),
+            types(),
         ],
     );
 
@@ -252,7 +259,8 @@ fn a_kind_garmin_refuses_does_not_stop_the_others() {
             empty(2),
             // Weight refused, VO2 max still stored, and the rest still asked for.
             vec![reply(404, ""), reply(200, vo2max.as_str())],
-            empty(3),
+            empty(2),
+            types(),
         ],
     );
     let out = garmin.run(&["sync", "--since", &day.to_string()]);
@@ -317,7 +325,8 @@ fn store_clear_deletes_the_history() {
         "store-clear",
         vec![
             vec![reply(200, list(&[activity(1, ago(1))]).as_str())],
-            empty(19),
+            empty(18),
+            types(),
         ],
     );
     assert!(garmin.run(&["sync"]).status.success());

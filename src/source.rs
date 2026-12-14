@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::{
     api::{
-        ActivityFilter, Client,
+        self, ActivityFilter, Client,
         models::{Activity, SimpleActivityType},
     },
     error::Error,
@@ -28,12 +28,14 @@ impl Source {
             Source::Store(store) => store,
         };
         warn_missing(store, "activities", filter.range)?;
+        let records = store.records("activities")?;
+        // Without activities, nothing to filter, so no need for the types either.
         let main_sports = match filter.sport {
-            Some(_) => main_sports(store)?,
-            None => HashMap::new(),
+            Some(sport) if !records.is_empty() => main_sports(store, sport)?,
+            _ => HashMap::new(),
         };
         let mut activities: Vec<Activity> = Vec::new();
-        for (day, record) in store.records("activities")? {
+        for (day, record) in records {
             if filter
                 .range
                 .is_some_and(|(from, to)| !(from..=to).contains(&day))
@@ -56,8 +58,10 @@ impl Source {
             }
             activities.push(typed(store, "activities", record)?);
         }
-        // Stable, so activities that start in the same second keep the order Garmin sent.
-        activities.sort_by(|a, b| b.start_time_local.cmp(&a.start_time_local));
+        // Stable, so activities that start in the same second keep the order Garmin sent. Sync
+        // keeps an activity without a local time under its GMT day, so sort it by that.
+        let start = |a: &Activity| a.start_time_local.clone().or(a.start_time_gmt.clone());
+        activities.sort_by_key(|a| std::cmp::Reverse(start(a)));
         if let Some(limit) = filter.limit {
             activities.truncate(limit);
         }
@@ -75,9 +79,15 @@ impl Source {
     }
 }
 
-/// Each sub-sport's main sport, by key.
-fn main_sports(store: &Store) -> Result<HashMap<String, String>, Error> {
+/// Each sub-sport's main sport, by key. An error for a sport Garmin does not know, as online.
+fn main_sports(store: &Store, sport: &str) -> Result<HashMap<String, String>, Error> {
     let types = types(store)?;
+    if !types
+        .iter()
+        .any(|t| t.get("key").and_then(Value::as_str) == Some(sport))
+    {
+        return Err(api::Error::Sport(sport.to_owned()).into());
+    }
     Ok(types
         .iter()
         .filter_map(|t| {
@@ -88,9 +98,10 @@ fn main_sports(store: &Store) -> Result<HashMap<String, String>, Error> {
         .collect())
 }
 
+/// Sync never saves an empty list.
 fn types(store: &Store) -> Result<Vec<Value>, Error> {
     store.activity_types()?.ok_or(Error::NotSynced(
-        "the store has no activity types. Run garmin sync",
+        "the store has no activity types. Run garmin sync first",
     ))
 }
 
@@ -118,16 +129,16 @@ fn warn_missing(store: &Store, kind: &str, range: Option<(Date, Date)>) -> Resul
         eprintln!("Nothing is stored for {kind}. Run garmin sync first.");
         return Ok(());
     };
-    let Some((from, to)) = range else {
-        return Ok(());
-    };
+    let today = ZonedDateTime::now().date();
+    // Without dates, the newest are asked for, so only a stale store needs saying.
+    let (from, to) = range.unwrap_or((covered.from, today));
     if from < covered.from {
         eprintln!(
             "The store has {kind} from {} on. garmin sync --since {from} fetches the days before.",
             covered.from
         );
     }
-    if to.min(ZonedDateTime::now().date()) > covered.to {
+    if to.min(today) > covered.to {
         eprintln!(
             "The store has {kind} up to {}. garmin sync fetches the days after.",
             covered.to

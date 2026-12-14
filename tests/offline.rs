@@ -45,7 +45,13 @@ fn synced(test: &str) -> Garmin {
         activity(1, ago(30), "running", "Morning Run"),
         activity(2, ago(20), "trail_running", "Hills"),
         activity(3, ago(10), "cycling", "Commute"),
-    ];
+    ]
+    .map(|a| {
+        a.replace(
+            r#""distance""#,
+            r#""description": "Easy, flat", "distance""#,
+        )
+    });
     let mut replies: Vec<Reply> = vec![
         token("a", 86400),
         reply(200, format!("[{}]", activities.join(",")).as_str()),
@@ -84,6 +90,65 @@ fn activities_list_offline_filters_like_garmin() {
     assert_eq!(ids(&garmin, &["--search", "MORNING"]), [1]);
     assert_eq!(ids(&garmin, &["--limit", "1"]), [3]);
     assert_eq!(ids(&garmin, &["--last", "15d"]), [3]);
+    assert_eq!(ids(&garmin, &["--search", "flat"]), [3, 2, 1]);
+    assert_eq!(
+        ids(&garmin, &["--search", "hill", "--sport", "running"]),
+        [2]
+    );
+}
+
+#[test]
+fn an_activity_without_a_local_time_sorts_by_its_gmt_time() {
+    if near_midnight() {
+        return;
+    }
+    let gmt_only = format!(
+        r#"{{"activityId": 9, "startTimeGMT": "{} 12:00:00"}}"#,
+        ago(1)
+    );
+    let activities = format!("[{gmt_only},{}]", activity(1, ago(5), "running", "Run"));
+    let mut replies: Vec<Reply> = vec![token("a", 86400), reply(200, activities.as_str())];
+    replies.extend((0..18).map(|_| reply(200, "")));
+    replies.push(reply(200, TYPES));
+    let garmin = Garmin::new("offline-gmt", replies);
+    assert!(garmin.run(&["sync"]).status.success());
+    assert_eq!(ids(&garmin, &["--limit", "1"]), [9]);
+}
+
+#[test]
+fn an_unknown_sport_is_an_error_offline_too() {
+    if near_midnight() {
+        return;
+    }
+    let garmin = synced("offline-sport");
+    let out = garmin.run(&["activities", "list", "--offline", "--sport", "runing"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("It may not know the sport `runing`"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(garmin.count(), 21);
+}
+
+#[test]
+fn every_training_command_reads_the_store_without_a_key() {
+    if near_midnight() {
+        return;
+    }
+    let garmin = synced("offline-training-all");
+    for command in [
+        &["training", "summary", "--main-sports"][..],
+        &["training", "volume"],
+        &["training", "zones"],
+        &["training", "load"],
+        &["performance", "bests"],
+    ] {
+        let mut command = garmin.command(&[command, &["--offline", "--last", "60d"]].concat());
+        let out = garmin.finish(command.env_remove("GARMIN_PERSONAL_API_KEY"), "");
+        assert!(out.status.success(), "{}", stderr(&out));
+    }
+    assert_eq!(garmin.count(), 21);
 }
 
 #[test]
@@ -103,6 +168,27 @@ fn offline_says_which_days_are_missing() {
         stderr(&out)
     );
     assert_eq!(garmin.count(), 21);
+
+    // Without dates, a store that ends before today is stale.
+    let sync = garmin.state_dir.join("store");
+    let host = std::fs::read_dir(&sync)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.is_dir())
+        .unwrap();
+    let file = host.join("sync.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        &file,
+        text.replace(&today().to_string(), &ago(3).to_string()),
+    )
+    .unwrap();
+    let out = garmin.run(&["activities", "list", "--offline"]);
+    assert!(
+        stderr(&out).contains(&format!("The store has activities up to {}.", ago(3))),
+        "{}",
+        stderr(&out)
+    );
 }
 
 #[test]
@@ -112,9 +198,9 @@ fn offline_without_a_store_sends_nothing() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(stderr(&out).contains("Nothing is stored for activities. Run garmin sync first."));
 
+    // No activities, so the missing types do not matter.
     let out = garmin.run(&["performance", "bests", "--offline"]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(stderr(&out).contains("the store has no activity types. Run garmin sync"));
+    assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(garmin.count(), 0);
 }
 
@@ -163,10 +249,59 @@ fn sync_fetches_the_types_again_only_for_a_new_type() {
     replies.push(reply(200, new.as_str()));
     replies.extend((0..5).map(|_| reply(200, "")));
     replies.push(reply(200, TYPES));
+    // A fourth sync still does not know padel, but the list is less than a day old: 6.
+    replies.push(reply(200, new.as_str()));
+    replies.extend((0..5).map(|_| reply(200, "")));
     let garmin = Garmin::new("offline-types", replies);
-    for count in [21, 27, 34] {
+    for count in [21, 27, 34, 40] {
+        if count == 34 {
+            age_types(&garmin);
+        }
         let out = garmin.run(&["sync"]);
         assert!(out.status.success(), "{}", stderr(&out));
         assert_eq!(garmin.count(), count);
     }
+}
+
+/// Makes the stored activity types two days old.
+fn age_types(garmin: &Garmin) {
+    let store = garmin.state_dir.join("store");
+    let host = std::fs::read_dir(&store)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.is_dir())
+        .unwrap();
+    let file = std::fs::File::options()
+        .write(true)
+        .open(host.join("activity-types.json"))
+        .unwrap();
+    let two_days = std::time::Duration::from_secs(2 * 24 * 60 * 60);
+    file.set_modified(std::time::SystemTime::now() - two_days)
+        .unwrap();
+}
+
+#[test]
+fn an_empty_list_of_types_is_not_kept() {
+    if near_midnight() {
+        return;
+    }
+    let run = format!("[{}]", activity(1, ago(1), "trail_running", "Run"));
+    let mut replies: Vec<Reply> = vec![token("a", 86400), reply(200, run.as_str())];
+    replies.extend((0..19).map(|_| reply(200, "")));
+    let garmin = Garmin::new("offline-no-types", replies);
+    let out = garmin.run(&["sync"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("Garmin sent no activity types"),
+        "{}",
+        stderr(&out)
+    );
+
+    let out = garmin.run(&["activities", "list", "--offline", "--sport", "running"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("the store has no activity types. Run garmin sync first"),
+        "{}",
+        stderr(&out)
+    );
 }
