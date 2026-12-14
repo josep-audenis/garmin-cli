@@ -128,7 +128,7 @@ garmin api userprofile-service/userprofile/settings
 
 ### History on your computer
 
-`garmin sync` keeps your activities, daily summaries, sleep, HRV, weight and VO2 max on your computer, as Garmin sends them. The first run fetches the last 365 days: about 20 requests, 12 of them for sleep, plus one per 99 activities. Later runs fetch only the days since, plus the last 7 days again, because watches sync late and activities get edited: about 6 requests.
+`garmin sync` keeps your activities, daily summaries, sleep, HRV, weight and VO2 max on your computer, as Garmin sends them. The first run fetches the last 365 days: 19 requests, 12 of them for sleep, plus one per 99 activities. Later runs fetch only the days since, plus the last 7 days again, because watches sync late and activities get edited: about 6 requests.
 
 ```
 garmin sync                                 # the last 365 days, then what is new

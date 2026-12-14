@@ -152,7 +152,9 @@ fn an_interrupted_sync_continues_where_it_stopped() {
                 reply(200, "[]"),
                 reply(200, list(&[activity(2, ago(400))]).as_str()),
             ],
-            empty(40),
+            // The 500 stops the first run before the other kinds. The second fetches their 501
+            // days: 2 for daily, weight and VO2 max each, 3 for HRV and 17 for sleep.
+            empty(26),
         ],
     );
 
@@ -179,6 +181,8 @@ fn an_interrupted_sync_continues_where_it_stopped() {
         ]
     );
     assert!(status(&garmin).contains(&format!("activities,{},{},2,", ago(500), today())));
+    // The token, 2 activity requests in each run, and the 26 above.
+    assert_eq!(garmin.count(), 31);
 }
 
 #[test]
@@ -190,10 +194,10 @@ fn sync_keeps_each_kind_of_health_data() {
     let answers = [
         "[]".to_owned(),
         format!(r#"{{"data": [{{"calendarDate": "{day}", "totalSteps": 9000}}]}}"#),
-        format!(r#"[{{"calendarDate": "{day}", "sleepScore": 80}}]"#),
-        format!(r#"{{"hrvSummaries": [{{"calendarDate": "{day}", "lastNightAvg": 60}}]}}"#),
         format!(r#"{{"dailyWeightSummaries": [{{"summaryDate": "{day}"}}]}}"#),
         format!(r#"[{{"generic": {{"calendarDate": "{day}", "vo2MaxValue": 50}}}}]"#),
+        format!(r#"{{"hrvSummaries": [{{"calendarDate": "{day}", "lastNightAvg": 60}}]}}"#),
+        format!(r#"[{{"calendarDate": "{day}", "sleepScore": 80}}]"#),
     ];
     let garmin = garmin(
         "sync-health",
@@ -213,10 +217,10 @@ fn sync_keeps_each_kind_of_health_data() {
         [
             "/activitylist-service/activities/search/activities".to_owned(),
             "/usersummary-service/v2/dailysummaries".to_owned(),
-            "/sleep-service/sleep/dailySleepSummariesByDate".to_owned(),
-            format!("/hrv-service/hrv/daily/{day}/{day}"),
             format!("/weight-service/weight/range/{day}/{day}"),
             format!("/metrics-service/metrics/maxmet/daily/{day}/{day}"),
+            format!("/hrv-service/hrv/daily/{day}/{day}"),
+            "/sleep-service/sleep/dailySleepSummariesByDate".to_owned(),
         ]
     );
     let csv = status(&garmin);
@@ -230,6 +234,40 @@ fn sync_keeps_each_kind_of_health_data() {
         csv.contains(&format!("\nactivities,{day},{day},0,")),
         "{csv}"
     );
+}
+
+#[test]
+fn a_kind_garmin_refuses_does_not_stop_the_others() {
+    if near_midnight() {
+        return;
+    }
+    let day = today();
+    let vo2max = format!(r#"[{{"generic": {{"calendarDate": "{day}"}}}}]"#);
+    let garmin = garmin(
+        "sync-refused",
+        vec![
+            empty(2),
+            // Weight refused, VO2 max still stored, and the rest still asked for.
+            vec![reply(404, ""), reply(200, vo2max.as_str())],
+            empty(2),
+        ],
+    );
+    let out = garmin.run(&["sync", "--since", &day.to_string()]);
+    assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("Stopped while fetching weight."),
+        "{}",
+        stderr(&out)
+    );
+    assert!(
+        !stderr(&out).contains("Run garmin sync again"),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(garmin.count(), 7);
+    let csv = status(&garmin);
+    assert!(csv.contains(&format!("\nvo2max,{day},{day},1,")), "{csv}");
+    assert!(!csv.contains("\nweight,"), "{csv}");
 }
 
 #[test]

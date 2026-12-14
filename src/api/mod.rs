@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use ureq::{Agent, Body, http::Response};
 
-pub use endpoints::ActivityFilter;
+pub use endpoints::{ActivityFilter, HRV_DAYS, SLEEP_DAYS, SUMMARY_DAYS, VO2MAX_DAYS, WEIGHT_DAYS};
 pub use error::{Error, duration};
 pub use state::write_private;
 use state::{State, StateDir, Token};
