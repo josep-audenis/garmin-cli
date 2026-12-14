@@ -8,9 +8,14 @@ mod error;
 mod output;
 mod units;
 
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{
+    env,
+    io::{self, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use etcetera::BaseStrategy;
 
 use api::{Client, Secret};
@@ -62,6 +67,12 @@ fn run(cli: &Cli) -> Result<(), Error> {
             commands::profile::run(&context.connect()?, context.units, command)
         }
         Command::Doctor => commands::doctor::run(&context, config, config_error.as_ref()),
+        Command::Completion { shell } => {
+            // Into memory first: `generate` panics if it cannot write, as when piped to `head`.
+            let mut script = Vec::new();
+            clap_complete::generate(*shell, &mut Cli::command(), "garmin", &mut script);
+            Ok(io::stdout().lock().write_all(&script)?)
+        }
         Command::Config(command) => commands::config::run(config, command),
         Command::Api(args) => commands::api::run(&context.connect()?, args),
     }
