@@ -5,7 +5,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 
 use super::{
     Client, Error,
-    models::{Activity, ActivityDetail, DailySummary, Hrv, SimpleActivityType, Sleep},
+    models::{Activity, ActivityDetail, DailySummary, Hrv, MaxMet, SimpleActivityType, Sleep},
 };
 
 /// The documented default, and the largest size known to work.
@@ -16,6 +16,8 @@ const SUMMARY_DAYS: i32 = 365;
 const SLEEP_DAYS: i32 = 31;
 /// Not documented. This many worked on 2026-12-12; more was not tried.
 const HRV_DAYS: i32 = 180;
+/// Not documented. This many worked on 2026-12-14; more was not tried.
+const VO2MAX_DAYS: i32 = 365;
 
 /// Garmin's activity types without a parent, on 2026-12-12. The other 139 are below one of these.
 const MAIN_SPORTS: [&str; 16] = [
@@ -130,6 +132,13 @@ impl Client {
             let path = format!("/hrv-service/hrv/daily/{from}/{to}");
             let page: Option<Page> = self.get_json(&path, &[])?;
             Ok(page.and_then(|page| page.hrv_summaries))
+        })
+    }
+
+    pub fn vo2max(&self, range: (Date, Date)) -> Result<Vec<MaxMet>, Error> {
+        in_windows(range, VO2MAX_DAYS, |from, to| {
+            let path = format!("/metrics-service/metrics/maxmet/daily/{from}/{to}");
+            self.get_json(&path, &[])
         })
     }
 

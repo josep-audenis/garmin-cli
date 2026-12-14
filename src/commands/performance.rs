@@ -2,9 +2,13 @@
 
 use clap::builder::NonEmptyStringValueParser;
 use serde::Serialize;
+use serde_json::Number;
 
 use crate::{
-    api::{ActivityFilter, Client, models::Activity},
+    api::{
+        ActivityFilter, Client,
+        models::{Activity, MaxMet, Vo2Max},
+    },
     dates,
     error::Error,
     output::{self, Column, clock},
@@ -21,6 +25,13 @@ pub enum Command {
         /// Only this sport, such as running, which includes trail_running, or cycling or swimming
         #[arg(long, default_value = "running", value_parser = NonEmptyStringValueParser::new())]
         sport: String,
+        #[command(flatten)]
+        output: output::Args,
+    },
+    /// Garmin's VO2 max estimates, on the days it has one. Without dates, the last 90 days
+    Vo2max {
+        #[command(flatten)]
+        dates: dates::Args,
         #[command(flatten)]
         output: output::Args,
     },
@@ -41,6 +52,15 @@ pub fn run(client: &Client, units: Units, command: &Command) -> Result<(), Error
                 limit: None,
             })?;
             output::print(output, units, &bests(&activities), &COLUMNS)
+        }
+        Command::Vo2max { dates, output } => {
+            let mut days: Vec<Day> = client
+                .vo2max(dates.range_or_last(90)?)?
+                .into_iter()
+                .map(Day::from)
+                .collect();
+            days.sort_by(|a, b| a.date.cmp(&b.date));
+            output::print(output, units, &days, &VO2MAX)
         }
     }
 }
@@ -120,4 +140,37 @@ const COLUMNS: [Column<Best>; 6] = [
     Column::left("SPORT", |b| b.sport.clone()),
     Column::left("ID", |b| b.activity_id.map(|id| id.to_string())),
     Column::left("NAME", |b| b.activity_name.clone()),
+];
+
+#[derive(Serialize)]
+struct Day {
+    date: Option<String>,
+    vo2max_ml_kg_min: Option<Number>,
+    cycling_vo2max_ml_kg_min: Option<Number>,
+}
+
+impl From<MaxMet> for Day {
+    fn from(day: MaxMet) -> Self {
+        let date = [&day.generic, &day.cycling]
+            .into_iter()
+            .flatten()
+            .find_map(|v| v.calendar_date.clone());
+        // The precise value has a decimal; the other is the whole number Garmin Connect shows.
+        let value = |v: Option<Vo2Max>| v.and_then(|v| v.vo2_max_precise_value.or(v.vo2_max_value));
+        Self {
+            date,
+            vo2max_ml_kg_min: value(day.generic),
+            cycling_vo2max_ml_kg_min: value(day.cycling),
+        }
+    }
+}
+
+const VO2MAX: [Column<Day>; 3] = [
+    Column::left("DATE", |d| d.date.clone()),
+    Column::right("VO2 MAX", |d| {
+        d.vo2max_ml_kg_min.as_ref().map(Number::to_string)
+    }),
+    Column::right("CYCLING", |d| {
+        d.cycling_vo2max_ml_kg_min.as_ref().map(Number::to_string)
+    }),
 ];
