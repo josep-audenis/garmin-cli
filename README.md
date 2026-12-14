@@ -37,13 +37,13 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/josep-audenis/garm
 **With Homebrew**, on macOS and Linux, from v0.2
 
 ```
-brew install josep-audenis/tap/garmincli
+brew install josep-audenis/garmin-cli/garmincli
 ```
 
 **With Scoop**, on Windows
 
 ```
-scoop bucket add garmin https://github.com/josep-audenis/scoop-bucket
+scoop bucket add garmin-cli https://github.com/josep-audenis/scoop-garmin-cli
 scoop install garmincli
 ```
 
