@@ -196,7 +196,22 @@ fn offline_without_a_store_sends_nothing() {
     let garmin = Garmin::new("offline-empty", vec![]);
     let out = garmin.run(&["activities", "list", "--offline"]);
     assert!(out.status.success(), "{}", stderr(&out));
-    assert!(stderr(&out).contains("Nothing is stored for activities. Run garmin sync first."));
+    assert!(
+        stderr(&out).contains("Nothing is stored for activities. Run garmin sync to fetch it.")
+    );
+    let out = garmin.run(&["health", "steps", "--offline"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stderr(&out)
+            .contains("Nothing is stored for daily summaries. Run garmin sync to fetch it."),
+        "{}",
+        stderr(&out)
+    );
+    // Sync does not keep these, so they have no --offline.
+    for command in ["heart-rate", "fitness-age"] {
+        let out = garmin.run(&["health", command, "--offline"]);
+        assert_eq!(out.status.code(), Some(2), "{command}");
+    }
 
     // No activities, so the missing types do not matter.
     let out = garmin.run(&["performance", "bests", "--offline"]);
@@ -367,7 +382,8 @@ fn health_and_vo2max_read_the_store() {
     let mut command = garmin.command(&["health", "sleep", "--offline", "--json", "--last", "1d"]);
     let out = garmin.finish(command.env_remove("GARMIN_PERSONAL_API_KEY"), "");
     assert!(out.status.success(), "{}", stderr(&out));
-    assert!(!String::from_utf8(out.stdout).unwrap().contains("83"));
+    let rows: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(rows.is_empty(), "{rows:?}");
 
     // The other daily commands read the same records.
     for command in [
@@ -404,4 +420,47 @@ fn health_offline_says_which_days_are_missing() {
         stderr(&out)
     );
     assert_eq!(garmin.count(), 8);
+}
+
+#[test]
+fn vo2max_offline_shows_a_record_by_its_newest_day() {
+    if near_midnight() {
+        return;
+    }
+    // Running last estimated 20 days ago, cycling 3 days ago: one record, filed 3 days ago.
+    let vo2max = format!(
+        r#"[{{"generic": {{"calendarDate": "{}", "vo2MaxPreciseValue": 50.0}},
+              "cycling": {{"calendarDate": "{}", "vo2MaxPreciseValue": 55.0}}}}]"#,
+        ago(20),
+        ago(3)
+    );
+    let answers = ["[]", "", "", vo2max.as_str(), "", "", TYPES];
+    let mut replies = vec![token("a", 86400)];
+    replies.extend(answers.iter().map(|a| reply(200, *a)));
+    let garmin = Garmin::new("offline-vo2max", replies);
+    let since = ago(30).to_string();
+    assert!(garmin.run(&["sync", "--since", &since]).status.success());
+
+    let rows = |from: Date, to: Date| {
+        let (from, to) = (from.to_string(), to.to_string());
+        let args = [
+            "performance",
+            "vo2max",
+            "--offline",
+            "--json",
+            "--from",
+            &from,
+            "--to",
+            &to,
+        ];
+        let out = garmin.run(&args);
+        assert!(out.status.success(), "{}", stderr(&out));
+        serde_json::from_slice::<Vec<Value>>(&out.stdout).unwrap()
+    };
+    let shown = rows(ago(3), today());
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    // The date shown is the running one, as online.
+    assert_eq!(shown[0]["date"], ago(20).to_string().as_str());
+    assert_eq!(shown[0]["cycling_vo2max_ml_kg_min"], 55.0);
+    assert!(rows(ago(30), ago(4)).is_empty());
 }
