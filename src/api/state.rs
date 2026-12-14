@@ -77,6 +77,10 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(&temporary)?.write_all(bytes)?;
+    let mut file = options.open(&temporary)?;
+    file.write_all(bytes)?;
+    // Without this, a power cut after the rename can leave an empty file.
+    file.sync_all()?;
+    drop(file);
     fs::rename(&temporary, path)
 }

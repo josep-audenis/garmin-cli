@@ -1,10 +1,15 @@
 //! `garmin sync`: keeps Garmin's data in the store, fetching only what is missing.
 
-use jiff::{ToSpan, ZonedDateTime, civil::Date};
+use std::collections::HashSet;
+
+use jiff::{
+    ToSpan, ZonedDateTime,
+    civil::{Date, date},
+};
 use serde_json::Value;
 
 use crate::{
-    api::{ActivityFilter, Client},
+    api::{self, ActivityFilter, Client},
     error::Error,
     store::{Covered, Store},
 };
@@ -12,9 +17,12 @@ use crate::{
 /// Days fetched again on every sync, because devices sync late and people edit activities.
 const REFETCH_DAYS: i32 = 7;
 
+/// Earlier than any Garmin data. A typo such as 1026 would otherwise spend the day's requests.
+const EARLIEST: Date = date(2000, 1, 1);
+
 #[derive(Debug, clap::Args)]
 pub struct Args {
-    /// First day to keep, as YYYY-MM-DD. The default is 365 days ago
+    /// Fetch back to this day, as YYYY-MM-DD, from 2000 on. The default is 365 days ago
     #[arg(long, value_name = "DATE")]
     since: Option<Date>,
 }
@@ -41,19 +49,35 @@ pub fn run(client: &Client, store: &Store, args: &Args) -> Result<(), Error> {
     let since = args
         .since
         .unwrap_or_else(|| today.saturating_sub(364.days()));
+    if since < EARLIEST {
+        return Err(Error::Dates("--since must be in 2000 or later"));
+    }
+    let _lock = store.lock()?;
     let coverage = store.coverage()?;
     for kind in &KINDS {
         let windows = plan(coverage.get(kind.name), since, today, kind.days);
+        if windows.len() > 20 {
+            eprintln!(
+                "{}: this takes {} requests or more.",
+                kind.name,
+                windows.len()
+            );
+        }
         let mut stored = 0;
         for window in windows {
-            let records = (kind.fetch)(client, window.0, window.1).inspect_err(|_| {
+            let records = (kind.fetch)(client, window.0, window.1).inspect_err(|e| {
                 eprintln!(
-                    "Stopped while fetching {}. Run garmin sync again to continue.",
+                    "Stopped while fetching {}. What was fetched before is kept.",
                     kind.name
                 );
+                if matches!(e, Error::Api(api::Error::RateLimited { .. })) {
+                    eprintln!("Run garmin sync again later to continue.");
+                }
             })?;
             stored += records.len();
-            store.save(kind.name, window, records)?;
+            store.save(kind.name, window, records).inspect_err(|_| {
+                eprintln!("If a store file is damaged, garmin store clear deletes the store.");
+            })?;
         }
         match store.coverage()?.get(kind.name) {
             Some(c) => eprintln!("{}: {} to {}, {stored} fetched", kind.name, c.from, c.to),
@@ -69,8 +93,10 @@ fn plan(covered: Option<&Covered>, since: Date, today: Date, days: i32) -> Vec<(
     let Some(covered) = covered else {
         return backward(since, today, days);
     };
+    // A clock that was ahead may have stored days that had not happened yet.
     let start = covered
         .to
+        .min(today)
         .saturating_sub((REFETCH_DAYS - 1).days())
         .max(covered.from);
     let mut windows = forward(start, today, days);
@@ -109,24 +135,45 @@ fn backward(from: Date, to: Date, days: i32) -> Vec<(Date, Date)> {
 }
 
 fn activities(client: &Client, from: Date, to: Date) -> Result<Records, Error> {
+    // Garmin may filter on GMT dates, which differ from local ones by less than a day. A day more
+    // on each side finds every activity of the window; the others are left out below.
     let filter = ActivityFilter {
-        range: Some((from, to)),
+        range: Some((
+            from.yesterday().unwrap_or(from),
+            to.tomorrow().unwrap_or(to),
+        )),
         ..ActivityFilter::default()
     };
     let activities = client.activities_json(&filter)?;
-    // Filed under the day it started, in its local time, as the training commands count it.
-    Ok(activities
-        .into_iter()
-        .filter_map(|activity| {
-            let start = activity
-                .get("startTimeLocal")?
-                .as_str()?
-                .get(..10)?
-                .parse()
-                .ok()?;
-            Some((start, activity))
-        })
-        .collect())
+    Ok(window(activities, from, to))
+}
+
+/// Files each activity under the day it started, in its local time, as the training commands
+/// count it, or in GMT without a local time. Keeps the days from `from` to `to`, once each.
+fn window(activities: Vec<Value>, from: Date, to: Date) -> Records {
+    let day = |activity: &Value, field: &str| -> Option<Date> {
+        activity.get(field)?.as_str()?.get(..10)?.parse().ok()
+    };
+    // Pages can shift if an activity is added or deleted between two requests.
+    let mut seen = HashSet::new();
+    let mut undated = 0;
+    let mut records = Vec::new();
+    for activity in activities {
+        if let Some(id) = activity.get("activityId")
+            && !seen.insert(id.to_string())
+        {
+            continue;
+        }
+        match day(&activity, "startTimeLocal").or_else(|| day(&activity, "startTimeGMT")) {
+            Some(day) if (from..=to).contains(&day) => records.push((day, activity)),
+            Some(_) => {}
+            None => undated += 1,
+        }
+    }
+    if undated > 0 {
+        eprintln!("Left out {undated} activities without a start time.");
+    }
+    records
 }
 
 #[cfg(test)]
@@ -170,5 +217,33 @@ mod tests {
             plan(Some(&short), day(12, 13), day(12, 14), 365),
             vec![(day(12, 13), day(12, 14))]
         );
+    }
+
+    #[test]
+    fn days_stored_in_the_future_do_not_stop_syncing() {
+        let day = |m, d| date(2026, m, d);
+        let ahead = covered(day(6, 1), date(2027, 1, 30));
+        assert_eq!(
+            plan(Some(&ahead), day(6, 1), day(12, 14), 365),
+            vec![(day(12, 8), day(12, 14))]
+        );
+    }
+
+    #[test]
+    fn a_window_keeps_its_own_days_once() {
+        let day = |d| date(2026, 3, d);
+        let activities = vec![
+            serde_json::json!({"activityId": 1, "startTimeLocal": "2026-03-05 23:30:00"}),
+            serde_json::json!({"activityId": 2, "startTimeLocal": "2026-03-06 07:00:00"}),
+            serde_json::json!({"activityId": 2, "startTimeLocal": "2026-03-06 07:00:00"}),
+            serde_json::json!({"activityId": 3, "startTimeGMT": "2026-03-10 06:00:00"}),
+            serde_json::json!({"activityId": 4, "startTimeLocal": "2026-03-11 00:10:00"}),
+            serde_json::json!({"activityId": 5}),
+        ];
+        let ids: Vec<_> = window(activities, day(6), day(10))
+            .into_iter()
+            .map(|(day, a)| (day, a["activityId"].clone()))
+            .collect();
+        assert_eq!(ids, [(day(6), 2.into()), (day(10), 3.into())]);
     }
 }

@@ -17,6 +17,17 @@ fn ago(days: i32) -> Date {
     today().saturating_sub(days.days())
 }
 
+/// The range a request asks for: a day more on each side of the window.
+fn asked(from: Date, to: Date) -> String {
+    let (from, to) = (from.yesterday().unwrap(), to.tomorrow().unwrap());
+    format!("{from}..{to}")
+}
+
+/// The tests compare dates with the command's, which would differ across midnight.
+fn near_midnight() -> bool {
+    ZonedDateTime::now().time() >= jiff::civil::time(23, 59, 0, 0)
+}
+
 /// An activity that started at 07:30 on `day`.
 fn activity(id: u64, day: Date) -> String {
     format!(r#"{{"activityId": {id}, "startTimeLocal": "{day} 07:30:00", "distance": 5000.0}}"#)
@@ -50,9 +61,17 @@ fn ranges(garmin: &Garmin) -> Vec<String> {
 
 #[test]
 fn sync_keeps_a_year_then_fetches_the_last_week_again() {
-    let first = list(&[activity(1, ago(2)), activity(2, ago(100))]);
-    // Activity 1 was deleted, and 3 is new.
-    let second = list(&[activity(3, ago(1))]);
+    if near_midnight() {
+        return;
+    }
+    let first = list(&[
+        activity(1, ago(2)),
+        activity(4, ago(7)),
+        activity(2, ago(100)),
+    ]);
+    // Activity 1 was deleted, and 3 is new. Activity 4 is the day before the window, which Garmin
+    // also sends, and must not be stored twice.
+    let second = list(&[activity(3, ago(1)), activity(4, ago(7))]);
     let garmin = Garmin::new(
         "sync",
         vec![
@@ -67,23 +86,23 @@ fn sync_keeps_a_year_then_fetches_the_last_week_again() {
     assert!(out.stdout.is_empty());
     assert!(
         stderr(&out).contains(&format!(
-            "activities: {} to {}, 2 fetched",
+            "activities: {} to {}, 3 fetched",
             ago(364),
             today()
         )),
         "{}",
         stderr(&out)
     );
-    assert_eq!(ranges(&garmin), [format!("{}..{}", ago(364), today())]);
+    assert_eq!(ranges(&garmin), [asked(ago(364), today())]);
 
     let out = garmin.run(&["sync"]);
     assert!(out.status.success(), "{}", stderr(&out));
-    assert_eq!(ranges(&garmin)[1], format!("{}..{}", ago(6), today()));
+    assert_eq!(ranges(&garmin)[1], asked(ago(6), today()));
 
     let csv = status(&garmin);
     assert!(
         csv.starts_with(&format!(
-            "kind,from,to,records,synced_at\nactivities,{},{},2,",
+            "kind,first_date,last_date,records,synced_at\nactivities,{},{},3,",
             ago(364),
             today()
         )),
@@ -106,6 +125,9 @@ fn sync_keeps_a_year_then_fetches_the_last_week_again() {
 
 #[test]
 fn an_interrupted_sync_continues_where_it_stopped() {
+    if near_midnight() {
+        return;
+    }
     let since = ago(500).to_string();
     let garmin = Garmin::new(
         "sync-resume",
@@ -122,7 +144,7 @@ fn an_interrupted_sync_continues_where_it_stopped() {
     assert_eq!(out.status.code(), Some(1));
     assert!(
         stderr(&out)
-            .contains("Stopped while fetching activities. Run garmin sync again to continue."),
+            .contains("Stopped while fetching activities. What was fetched before is kept."),
         "{}",
         stderr(&out)
     );
@@ -134,13 +156,22 @@ fn an_interrupted_sync_continues_where_it_stopped() {
     assert_eq!(
         ranges(&garmin),
         [
-            format!("{}..{}", ago(364), today()),
-            format!("{}..{}", ago(500), ago(365)),
-            format!("{}..{}", ago(6), today()),
-            format!("{}..{}", ago(500), ago(365)),
+            asked(ago(364), today()),
+            asked(ago(500), ago(365)),
+            asked(ago(6), today()),
+            asked(ago(500), ago(365)),
         ]
     );
     assert!(status(&garmin).contains(&format!("activities,{},{},2,", ago(500), today())));
+}
+
+#[test]
+fn since_before_2000_is_refused_before_any_request() {
+    let garmin = Garmin::new("sync-since", vec![]);
+    let out = garmin.run(&["sync", "--since", "1026-01-01"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).contains("2000 or later"), "{}", stderr(&out));
+    assert_eq!(garmin.count(), 0);
 }
 
 #[test]
@@ -149,7 +180,7 @@ fn a_rate_limit_stops_sync_with_what_it_has() {
     let out = garmin.run(&["sync"]);
     assert_eq!(out.status.code(), Some(5));
     assert!(
-        stderr(&out).contains("Run garmin sync again"),
+        stderr(&out).contains("Run garmin sync again later to continue."),
         "{}",
         stderr(&out)
     );
@@ -186,4 +217,22 @@ fn store_clear_deletes_the_history() {
     assert!(out.status.success());
     assert!(stderr(&out).starts_with("Deleted "), "{}", stderr(&out));
     assert_eq!(status(&garmin), "");
+}
+
+#[test]
+fn store_clear_never_uses_an_unknown_host_as_a_folder() {
+    let garmin = Garmin::new("store-host", vec![]);
+    let keep = garmin.state_dir.join("keep");
+    std::fs::create_dir_all(&keep).unwrap();
+    for host in ["", "http://127.0.0.1:1/.."] {
+        let out = garmin.finish(
+            garmin
+                .command(&["store", "clear"])
+                .env("GARMIN_PERSONAL_API_BASE_URL", host),
+            "",
+        );
+        assert_eq!(out.status.code(), Some(1), "{host}");
+    }
+    assert!(keep.exists());
+    assert_eq!(garmin.count(), 0);
 }
