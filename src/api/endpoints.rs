@@ -21,7 +21,7 @@ const SLEEP_DAYS: i32 = 31;
 const HRV_DAYS: i32 = 180;
 /// Not documented. This many worked on 2026-12-14; more was not tried.
 const VO2MAX_DAYS: i32 = 365;
-/// Not documented. 347 days worked on 2026-12-14.
+/// Not documented. This many worked on 2026-12-14; more was not tried.
 const WEIGHT_DAYS: i32 = 365;
 
 /// Garmin's activity types without a parent, on 2026-12-12. The other 139 are below one of these.

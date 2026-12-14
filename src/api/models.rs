@@ -319,7 +319,6 @@ pub struct FitnessAge {
     pub chronological_age: Option<Number>,
     pub achievable_fitness_age: Option<f64>,
     pub previous_fitness_age: Option<f64>,
-    pub last_updated: Option<String>,
 }
 
 /// The spec says `ConnectDate` objects for the times, but Garmin sends text such as
@@ -331,7 +330,7 @@ pub struct DailyHeartRate {
     pub start_timestamp_gmt: Option<String>,
     pub start_timestamp_local: Option<String>,
     /// Rows laid out as `heart_rate_value_descriptors` says.
-    pub heart_rate_values: Option<Vec<Vec<Option<f64>>>>,
+    pub heart_rate_values: Option<Vec<Vec<Option<Number>>>>,
     pub heart_rate_value_descriptors: Option<Vec<Descriptor>>,
 }
 

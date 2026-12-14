@@ -10,7 +10,7 @@ use crate::{
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
-    /// Your heart rate zones, as set in Garmin Connect, one line per sport with its own
+    /// Your heart rate zones, as set in Garmin Connect, one line per sport that has its own zones
     Zones(output::Args),
 }
 

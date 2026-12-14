@@ -328,8 +328,8 @@ fn fitness_age_is_one_record() {
     let garmin = garmin("health-fitness-age", &[body, body, ""]);
     assert_eq!(
         health(&garmin, &["fitness-age", "--csv", "--date", "2026-02-01"]),
-        "fitness_age,age,achievable_fitness_age,previous_fitness_age,last_updated\n\
-         35.52,40,33.0,36.1,2026-02-01T08:00:00.0\n"
+        "fitness_age_years,age_years,achievable_fitness_age_years,previous_fitness_age_years\n\
+         35.52,40,33.0,36.1\n"
     );
     let request = garmin.request_lines().pop().unwrap();
     assert!(
@@ -363,11 +363,11 @@ fn heart_rate_samples_are_in_local_time() {
     let without_offset = r#"{"heartRateValues": [[1769986800000, 52]]}"#;
     let garmin = garmin(
         "health-heart-rate",
-        &[HEART_RATE, HEART_RATE, without_offset, ""],
+        &[HEART_RATE, HEART_RATE, without_offset, "", BEHIND],
     );
     assert_eq!(
         health(&garmin, &["heart-rate", "--csv", "--date", "2026-02-02"]),
-        "time,hr_bpm\n2026-02-02T00:00:00+01:00,52.0\n2026-02-02T00:02:00+01:00,\n"
+        "time,hr_bpm\n2026-02-02T00:00:00+01:00,52\n2026-02-02T00:02:00+01:00,\n"
     );
     let request = garmin.request_lines().pop().unwrap();
     assert!(
@@ -385,11 +385,22 @@ fn heart_rate_samples_are_in_local_time() {
     // Without the day's start times there is no offset, so the time is GMT.
     assert_eq!(
         health(&garmin, &["heart-rate", "--csv"]),
-        "time,hr_bpm\n2026-02-01T23:00:00Z,52.0\n"
+        "time,hr_bpm\n2026-02-01T23:00:00Z,52\n"
     );
     let today = jiff::ZonedDateTime::now().date();
     let request = garmin.request_lines().pop().unwrap();
     assert!(request.contains(&format!("?date={today} ")), "{request}");
 
     assert_eq!(health(&garmin, &["heart-rate", "--json"]), "[]\n");
+
+    assert_eq!(
+        health(&garmin, &["heart-rate", "--csv"]),
+        "time,hr_bpm\n2026-02-01T19:30:00-03:30,52\n,53\n,54\n"
+    );
 }
+
+/// Behind GMT by three and a half hours, with a time too large for a timestamp and one that
+/// overflows when shifted.
+const BEHIND: &str = r#"{"startTimestampGMT": "2026-02-02T03:30:00.0",
+  "startTimestampLocal": "2026-02-02T00:00:00.0",
+  "heartRateValues": [[1769986800000, 52], [1e300, 53], [-9223372036854775808, 54]]}"#;
