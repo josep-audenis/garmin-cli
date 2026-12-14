@@ -31,7 +31,12 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: &Cli) -> Result<(), Error> {
-    let config = Config::load()?;
+    // doctor reports a damaged config instead of stopping at it.
+    let (config, config_error) = match Config::load() {
+        Ok(config) => (config, None),
+        Err(error) if matches!(cli.command, Command::Doctor) => (Config::default(), Some(error)),
+        Err(error) => return Err(error),
+    };
     let context = Context {
         base_url: env::var("GARMIN_PERSONAL_API_BASE_URL")
             .unwrap_or_else(|_| config.region.host().into()),
@@ -56,6 +61,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
         Command::Profile(command) => {
             commands::profile::run(&context.connect()?, context.units, command)
         }
+        Command::Doctor => commands::doctor::run(&context, config, config_error.as_ref()),
         Command::Config(command) => commands::config::run(config, command),
         Command::Api(args) => commands::api::run(&context.connect()?, args),
     }

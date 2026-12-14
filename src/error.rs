@@ -38,6 +38,8 @@ pub enum Error {
     Dates(&'static str),
     #[error("cannot read Garmin's file for activity {id}: {reason}")]
     Zip { id: u64, reason: String },
+    #[error("{0} {problem} found", problem = if *.0 == 1 { "problem" } else { "problems" })]
+    Problems(usize),
     #[error("the response is binary. Redirect it to a file")]
     BinaryToTerminal,
     #[error("cannot write the output: {0}")]

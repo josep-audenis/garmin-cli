@@ -38,6 +38,8 @@ pub enum Command {
     /// Your settings in Garmin Connect, such as heart rate zones
     #[command(subcommand)]
     Profile(commands::profile::Command),
+    /// Check the key, settings and folders, without sending a request
+    Doctor,
     /// Show or change settings: units and region
     #[command(subcommand)]
     Config(commands::config::Command),
