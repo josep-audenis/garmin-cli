@@ -86,12 +86,12 @@ pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
             output::print(output, units, &activities, &COLUMNS)
         }
         Command::Download { ids, dir, zip } => {
+            let client = context.connect()?;
             // Before any request, so that a bad folder costs none.
             fs::create_dir_all(dir).map_err(|source| Error::File {
                 path: dir.clone(),
                 source,
             })?;
-            let client = context.connect()?;
             for &id in ids {
                 let zip_path = dir.join(format!("{id}.zip"));
                 // The ZIP's name is known before the request, so an existing one costs none.

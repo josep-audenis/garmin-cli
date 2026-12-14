@@ -5,6 +5,7 @@ use std::{
     fs::{self, File},
     io,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use jiff::{Timestamp, ToSpan, ZonedDateTime, civil::Date};
@@ -196,6 +197,15 @@ impl Store {
     /// Garmin's list of activity types, as sent. `None` until sync fetched it.
     pub fn activity_types(&self) -> Result<Option<Vec<Value>>, Error> {
         read(&self.dir.join(TYPES))
+    }
+
+    /// How long ago the activity types were saved. Zero if the clock went back.
+    pub fn activity_types_age(&self) -> Result<Duration, Error> {
+        let path = self.dir.join(TYPES);
+        let modified = fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .map_err(|source| Error::File { path, source })?;
+        Ok(modified.elapsed().unwrap_or_default())
     }
 
     pub fn save_activity_types(&self, types: &[Value]) -> Result<(), Error> {

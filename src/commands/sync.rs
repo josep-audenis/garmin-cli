@@ -1,6 +1,6 @@
 //! `garmin sync`: keeps Garmin's data in the store, fetching only what is missing.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, time::Duration};
 
 use jiff::{
     ToSpan, ZonedDateTime,
@@ -155,6 +155,9 @@ pub fn run(client: &Client, store: &Store, args: &Args) -> Result<(), Error> {
     }
     if let Err(e) = activity_types(client, store, &types_seen) {
         if !only_this_kind(&e) {
+            if matches!(e, Error::Api(api::Error::RateLimited { .. })) {
+                eprintln!("Run garmin sync again later to fetch the activity types.");
+            }
             return Err(e);
         }
         eprintln!("activity types: {e}");
@@ -167,18 +170,28 @@ pub fn run(client: &Client, store: &Store, args: &Args) -> Result<(), Error> {
 }
 
 /// Offline, `--sport` needs each type's main sport. One request on the first sync, and again only
-/// when an activity has a type the stored list does not know.
+/// when an activity has a type the stored list does not know, at most once a day, in case Garmin's
+/// list never has it.
 fn activity_types(client: &Client, store: &Store, seen: &HashSet<String>) -> Result<(), Error> {
-    if let Some(types) = store.activity_types()? {
+    if let Some(types) = store.activity_types()?
+        && !types.is_empty()
+    {
         let known: HashSet<&str> = types
             .iter()
             .filter_map(|t| t.get("key")?.as_str())
             .collect();
-        if seen.iter().all(|key| known.contains(key.as_str())) {
+        if seen.iter().all(|key| known.contains(key.as_str()))
+            || store.activity_types_age()? < Duration::from_secs(24 * 60 * 60)
+        {
             return Ok(());
         }
     }
-    store.save_activity_types(&client.activity_types_json()?)?;
+    let types = client.activity_types_json()?;
+    if types.is_empty() {
+        // Saving it would make every sub-sport look unknown offline.
+        return Err(Error::NotSynced("Garmin sent no activity types"));
+    }
+    store.save_activity_types(&types)?;
     eprintln!("activity types: fetched");
     Ok(())
 }
