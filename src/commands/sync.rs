@@ -38,11 +38,56 @@ struct Kind {
     fetch: fn(&Client, Date, Date) -> Result<Records, Error>,
 }
 
-const KINDS: [Kind; 1] = [Kind {
-    name: "activities",
-    days: 365,
-    fetch: activities,
-}];
+/// In the order they are fetched. Windows match each endpoint's days per request, so that every
+/// request is saved before the next, except activities, which come in pages.
+const KINDS: [Kind; 6] = [
+    Kind {
+        name: "activities",
+        days: 365,
+        fetch: activities,
+    },
+    Kind {
+        name: "daily",
+        days: 365,
+        fetch: |client, from, to| {
+            let records = client.daily_summaries_json((from, to))?;
+            Ok(dated(records, &[&["calendarDate"]], from, to))
+        },
+    },
+    Kind {
+        name: "sleep",
+        days: 31,
+        fetch: |client, from, to| {
+            let records = client.sleep_json((from, to))?;
+            Ok(dated(records, &[&["calendarDate"]], from, to))
+        },
+    },
+    Kind {
+        name: "hrv",
+        days: 180,
+        fetch: |client, from, to| {
+            let records = client.hrv_json((from, to))?;
+            Ok(dated(records, &[&["calendarDate"]], from, to))
+        },
+    },
+    Kind {
+        name: "weight",
+        days: 365,
+        fetch: |client, from, to| {
+            let records = client.weight_json((from, to))?;
+            Ok(dated(records, &[&["summaryDate"]], from, to))
+        },
+    },
+    Kind {
+        name: "vo2max",
+        days: 365,
+        fetch: |client, from, to| {
+            let records = client.vo2max_json((from, to))?;
+            let paths: &[&[&str]] = &[&["generic", "calendarDate"], &["cycling", "calendarDate"]];
+            Ok(dated(records, paths, from, to))
+        },
+    },
+];
 
 pub fn run(client: &Client, store: &Store, args: &Args) -> Result<(), Error> {
     let today = ZonedDateTime::now().date();
@@ -132,6 +177,29 @@ fn backward(from: Date, to: Date, days: i32) -> Vec<(Date, Date)> {
         }
     }
     windows
+}
+
+/// Files each record under the first date found at one of `paths`, keeping the window's days.
+fn dated(records: Vec<Value>, paths: &[&[&str]], from: Date, to: Date) -> Records {
+    let date = |record: &Value| {
+        paths.iter().find_map(|path| {
+            let field = path.iter().try_fold(record, |value, key| value.get(key))?;
+            field.as_str()?.get(..10)?.parse().ok()
+        })
+    };
+    let mut undated = 0;
+    let mut kept = Vec::new();
+    for record in records {
+        match date(&record) {
+            Some(day) if (from..=to).contains(&day) => kept.push((day, record)),
+            Some(_) => {}
+            None => undated += 1,
+        }
+    }
+    if undated > 0 {
+        eprintln!("Left out {undated} records without a date.");
+    }
+    kept
 }
 
 fn activities(client: &Client, from: Date, to: Date) -> Result<Records, Error> {
@@ -227,6 +295,23 @@ mod tests {
             plan(Some(&ahead), day(6, 1), day(12, 14), 365),
             vec![(day(12, 8), day(12, 14))]
         );
+    }
+
+    #[test]
+    fn records_are_dated_by_the_first_field_found() {
+        let day = |d| date(2026, 3, d);
+        let records = vec![
+            serde_json::json!({"generic": {"calendarDate": "2026-03-02"}}),
+            serde_json::json!({"generic": null, "cycling": {"calendarDate": "2026-03-03"}}),
+            serde_json::json!({"cycling": {"calendarDate": "2026-04-01"}}),
+            serde_json::json!({"other": 1}),
+        ];
+        let paths: &[&[&str]] = &[&["generic", "calendarDate"], &["cycling", "calendarDate"]];
+        let days: Vec<_> = dated(records, paths, day(1), day(31))
+            .into_iter()
+            .map(|(day, _)| day)
+            .collect();
+        assert_eq!(days, [day(2), day(3)]);
     }
 
     #[test]

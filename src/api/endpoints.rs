@@ -128,18 +128,39 @@ impl Client {
     }
 
     pub fn daily_summaries(&self, range: (Date, Date)) -> Result<Vec<DailySummary>, Error> {
+        self.daily_summary_pages(range)
+    }
+
+    /// The JSON of [`Client::daily_summaries`], and of the others below, is what sync keeps.
+    pub fn daily_summaries_json(&self, range: (Date, Date)) -> Result<Vec<Value>, Error> {
+        self.daily_summary_pages(range)
+    }
+
+    fn daily_summary_pages<T: DeserializeOwned>(
+        &self,
+        range: (Date, Date),
+    ) -> Result<Vec<T>, Error> {
         #[derive(Deserialize)]
-        struct Page {
-            data: Option<Vec<DailySummary>>,
+        #[serde(bound = "T: DeserializeOwned")]
+        struct Page<T> {
+            data: Option<Vec<T>>,
         }
         in_windows(range, SUMMARY_DAYS, |from, to| {
             let path = "/usersummary-service/v2/dailysummaries";
-            let page: Option<Page> = self.get_json(path, &dates(from, to))?;
+            let page: Option<Page<T>> = self.get_json(path, &dates(from, to))?;
             Ok(page.and_then(|page| page.data))
         })
     }
 
     pub fn sleep(&self, range: (Date, Date)) -> Result<Vec<Sleep>, Error> {
+        self.sleep_pages(range)
+    }
+
+    pub fn sleep_json(&self, range: (Date, Date)) -> Result<Vec<Value>, Error> {
+        self.sleep_pages(range)
+    }
+
+    fn sleep_pages<T: DeserializeOwned>(&self, range: (Date, Date)) -> Result<Vec<T>, Error> {
         in_windows(range, SLEEP_DAYS, |from, to| {
             let path = "/sleep-service/sleep/dailySleepSummariesByDate";
             self.get_json(path, &dates(from, to))
@@ -147,19 +168,35 @@ impl Client {
     }
 
     pub fn hrv(&self, range: (Date, Date)) -> Result<Vec<Hrv>, Error> {
+        self.hrv_pages(range)
+    }
+
+    pub fn hrv_json(&self, range: (Date, Date)) -> Result<Vec<Value>, Error> {
+        self.hrv_pages(range)
+    }
+
+    fn hrv_pages<T: DeserializeOwned>(&self, range: (Date, Date)) -> Result<Vec<T>, Error> {
         #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Page {
-            hrv_summaries: Option<Vec<Hrv>>,
+        #[serde(rename_all = "camelCase", bound = "T: DeserializeOwned")]
+        struct Page<T> {
+            hrv_summaries: Option<Vec<T>>,
         }
         in_windows(range, HRV_DAYS, |from, to| {
             let path = format!("/hrv-service/hrv/daily/{from}/{to}");
-            let page: Option<Page> = self.get_json(&path, &[])?;
+            let page: Option<Page<T>> = self.get_json(&path, &[])?;
             Ok(page.and_then(|page| page.hrv_summaries))
         })
     }
 
     pub fn vo2max(&self, range: (Date, Date)) -> Result<Vec<MaxMet>, Error> {
+        self.vo2max_pages(range)
+    }
+
+    pub fn vo2max_json(&self, range: (Date, Date)) -> Result<Vec<Value>, Error> {
+        self.vo2max_pages(range)
+    }
+
+    fn vo2max_pages<T: DeserializeOwned>(&self, range: (Date, Date)) -> Result<Vec<T>, Error> {
         in_windows(range, VO2MAX_DAYS, |from, to| {
             let path = format!("/metrics-service/metrics/maxmet/daily/{from}/{to}");
             self.get_json(&path, &[])
@@ -168,14 +205,22 @@ impl Client {
 
     /// Newest first, one per day with a weigh-in.
     pub fn weight(&self, range: (Date, Date)) -> Result<Vec<DailyWeight>, Error> {
+        self.weight_pages(range)
+    }
+
+    pub fn weight_json(&self, range: (Date, Date)) -> Result<Vec<Value>, Error> {
+        self.weight_pages(range)
+    }
+
+    fn weight_pages<T: DeserializeOwned>(&self, range: (Date, Date)) -> Result<Vec<T>, Error> {
         #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Page {
-            daily_weight_summaries: Option<Vec<DailyWeight>>,
+        #[serde(rename_all = "camelCase", bound = "T: DeserializeOwned")]
+        struct Page<T> {
+            daily_weight_summaries: Option<Vec<T>>,
         }
         in_windows(range, WEIGHT_DAYS, |from, to| {
             let path = format!("/weight-service/weight/range/{from}/{to}");
-            let page: Option<Page> = self.get_json(&path, &[])?;
+            let page: Option<Page<T>> = self.get_json(&path, &[])?;
             Ok(page.and_then(|page| page.daily_weight_summaries))
         })
     }
