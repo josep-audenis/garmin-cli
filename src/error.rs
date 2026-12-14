@@ -36,6 +36,8 @@ pub enum Error {
     NoHome,
     #[error("{0}")]
     Dates(&'static str),
+    #[error("cannot read Garmin's file for activity {id}: {reason}")]
+    Zip { id: u64, reason: String },
     #[error("the response is binary. Redirect it to a file")]
     BinaryToTerminal,
     #[error("cannot write the output: {0}")]
