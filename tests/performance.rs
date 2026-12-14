@@ -113,3 +113,52 @@ fn bests_read_each_distance_from_its_own_field() {
         ]
     );
 }
+
+/// Out of order, with a day that has only the whole value, a cycling-only day, and the extra
+/// fields Garmin sends.
+const VO2MAX: &str = r#"[
+  {"generic": {"calendarDate": "2026-03-05", "vo2MaxValue": 49.0}, "cycling": null},
+  {"generic": {"calendarDate": "2026-03-02", "vo2MaxPreciseValue": 51.3, "vo2MaxValue": 51.0,
+               "sport": "RUNNING", "subSport": "GENERIC"}, "cycling": null},
+  {"generic": null, "cycling": {"calendarDate": "2026-03-09", "vo2MaxPreciseValue": 48.5}}
+]"#;
+
+fn vo2max(garmin: &Garmin, args: &[&str]) -> String {
+    let out = garmin.run(&[&["performance", "vo2max"], args].concat());
+    assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn vo2max_prefers_the_precise_value_and_sorts_by_date() {
+    let garmin = garmin("vo2max", VO2MAX);
+    let args = ["--csv", "--from", "2026-03-01", "--to", "2026-03-31"];
+    assert_eq!(
+        vo2max(&garmin, &args),
+        "date,vo2max_ml_kg_min,cycling_vo2max_ml_kg_min\n\
+         2026-03-02,51.3,\n\
+         2026-03-05,49.0,\n\
+         2026-03-09,,48.5\n"
+    );
+    let request = garmin.request_lines().pop().unwrap();
+    assert!(
+        request.contains("/metrics-service/metrics/maxmet/daily/2026-03-01/2026-03-31"),
+        "{request}"
+    );
+}
+
+#[test]
+fn vo2max_covers_the_last_90_days_and_no_data_is_a_success() {
+    let garmin = garmin("vo2max-default", "[]");
+    assert_eq!(vo2max(&garmin, &["--json"]), "[]\n");
+    let request = garmin.request_lines().pop().unwrap();
+    let dates: Vec<jiff::civil::Date> = request
+        .split("/daily/")
+        .nth(1)
+        .unwrap()
+        .split([' ', '/', '?'])
+        .take(2)
+        .map(|d| d.parse().unwrap())
+        .collect();
+    assert_eq!((dates[1] - dates[0]).get_days(), 89);
+}

@@ -268,6 +268,23 @@ pub struct Hrv {
     pub status: Option<String>,
 }
 
+/// One day with a VO2 max estimate. Garmin leaves out days without one.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct MaxMet {
+    /// Running, on the account checked.
+    pub generic: Option<Vo2Max>,
+    pub cycling: Option<Vo2Max>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Vo2Max {
+    pub calendar_date: Option<String>,
+    pub vo2_max_precise_value: Option<Number>,
+    pub vo2_max_value: Option<Number>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct HrvBaseline {
@@ -297,6 +314,8 @@ mod tests {
         parse::<Stress>();
         parse::<BodyBattery>();
         parse::<Sleep>();
+        parse::<MaxMet>();
+        parse::<Vo2Max>();
         parse::<SleepScores>();
         parse::<SleepScore>();
         parse::<Hrv>();

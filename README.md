@@ -75,6 +75,7 @@ garmin training summary --main-sports       # trail and treadmill runs count as 
 garmin training volume --last 1y --by month
 garmin training zones | load
 garmin performance bests                    # fastest 1 km, 5 km... in the last year
+garmin performance vo2max --last 1y
 
 garmin config set units imperial
 ```
