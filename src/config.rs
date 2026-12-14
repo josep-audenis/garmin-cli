@@ -66,7 +66,7 @@ impl Config {
     }
 }
 
-fn path() -> Result<PathBuf, Error> {
+pub fn path() -> Result<PathBuf, Error> {
     let dir = match env::var_os("GARMIN_CLI_CONFIG_DIR") {
         Some(dir) => dir.into(),
         None => etcetera::choose_base_strategy()
