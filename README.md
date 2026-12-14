@@ -166,7 +166,7 @@ Garmin limits how many requests you can send, but does not say how many. Some us
 
 So this tool sends as few as it can. A year of resting heart rate is one request, and 90 days of sleep is three. If Garmin blocks you, it stops and tells you when to try again. `--verbose` shows each request.
 
-If you look often, run `garmin sync` once a day and add `--offline` to the commands: that is about 6 requests a day, however often you look.
+If you look often, run `garmin sync` once a day and add `--offline` to the commands: that is about 7 requests a day, counting the daily token, however often you look.
 
 ## What it cannot show
 
