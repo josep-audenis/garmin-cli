@@ -1,6 +1,6 @@
 # Metrics
 
-`garmin training` computes some numbers itself from Garmin's activity list. They are calculated by this tool, not by Garmin, and Garmin Connect may show different numbers for similar ideas. They describe what you recorded. They are not medical or training advice.
+`garmin training` and `garmin performance bests` compute some numbers themselves from Garmin's activity list. They are calculated by this tool, not by Garmin, and Garmin Connect may show different numbers for similar ideas. They describe what you recorded. They are not medical or training advice.
 
 All of them come from one list of activities, so they cost few requests.
 
@@ -63,3 +63,23 @@ Limits:
 - The ratio of the two averages has been proposed as a predictor of injury. That use is disputed ([Impellizzeri et al., 2020](https://doi.org/10.1123/ijspp.2019-0864)), so this tool does not show the ratio or make any prediction.
 
 Example: a load of 100 on 2 March and 80 on 4 March 2026, and nothing else, give these values for 10 March: a load of 0, a 7-day average of 80 / 7 = 11.43, and a 28-day average of 180 / 28 = 6.43.
+
+## Bests: `performance bests`
+
+| Field | Definition |
+| --- | --- |
+| `distance_m` | One of the distances Garmin records a best split for, in meters. The yard and mile distances are converted exactly: 100 yards is 91.44 m |
+| `duration_s` | The smallest of Garmin's `fastestSplit_N` over the activities, for that distance |
+| `date`, `sport`, `activity_id`, `activity_name` | The activity with that time |
+
+Source: Garmin's `fastestSplit_N` fields, each the time of the fastest stretch of that distance within one activity.
+
+Limits:
+
+- Only the chosen sport, `running` by default. Running includes trail runs.
+- These are the fastest times within the date range, the last 365 days by default. They are not Garmin's personal records, which Garmin keeps separately.
+- Garmin fills these fields for some activities and not others. On one account checked, it filled them for outdoor and trail runs but not treadmill runs.
+- A time of 0 is ignored. If two activities have the same time, the older one is shown.
+- A distance without a time in any activity is left out.
+
+Example: 1 km times of 200 s on 5 March and again on 20 March, and 210 s on 10 March, give 200 s on 5 March.
