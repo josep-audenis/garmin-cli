@@ -101,6 +101,7 @@ impl Garmin {
             .env("GARMIN_PERSONAL_API_BASE_URL", &self.base_url)
             .env("GARMIN_CLI_STATE_DIR", &self.state_dir)
             .env("GARMIN_CLI_CONFIG_DIR", &self.state_dir)
+            .env("GARMIN_CLI_STORE_DIR", self.state_dir.join("store"))
             .env("NO_PROXY", "*");
         command
     }

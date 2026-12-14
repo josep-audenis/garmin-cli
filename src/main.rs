@@ -6,6 +6,7 @@ mod credentials;
 mod dates;
 mod error;
 mod output;
+mod store;
 mod units;
 
 use std::{
@@ -50,6 +51,7 @@ fn run(cli: &Cli) -> Result<(), Error> {
         base_url: env::var("GARMIN_PERSONAL_API_BASE_URL")
             .unwrap_or_else(|_| config.region.host().into()),
         state_dir: state_dir()?,
+        store_dir: store_dir()?,
         units: config.units,
         verbose: cli.verbose,
     };
@@ -70,6 +72,8 @@ fn run(cli: &Cli) -> Result<(), Error> {
         Command::Profile(command) => {
             commands::profile::run(&context.connect()?, context.units, command)
         }
+        Command::Sync(args) => commands::sync::run(&context.connect()?, &context.store(), args),
+        Command::Store(command) => commands::store::run(&context.store(), context.units, command),
         Command::Doctor => commands::doctor::run(&context, config, config_error.as_ref()),
         Command::Completion { shell } => completion(*shell),
         Command::Config(command) => commands::config::run(config, command),
@@ -87,6 +91,7 @@ fn completion(shell: clap_complete::Shell) -> Result<(), Error> {
 struct Context {
     base_url: String,
     state_dir: PathBuf,
+    store_dir: PathBuf,
     units: Units,
     verbose: bool,
 }
@@ -101,10 +106,30 @@ impl Context {
         )?)
     }
 
+    /// The history of this host. One per host, so that global and China data never mix.
+    fn store(&self) -> store::Store {
+        let host = credentials::host(self).replace(':', "-");
+        store::Store::new(self.store_dir.join(host))
+    }
+
     /// A client for the user's own key.
     fn connect(&self) -> Result<Client, Error> {
         self.client(credentials::find(self)?.0)
     }
+}
+
+fn store_dir() -> Result<PathBuf, Error> {
+    if let Some(dir) = env::var_os("GARMIN_CLI_STORE_DIR") {
+        return Ok(dir.into());
+    }
+    let base = etcetera::choose_base_strategy().map_err(|_| Error::NoHome)?;
+    // Health history should not roam, and Windows' data folder does.
+    let dir = if cfg!(windows) {
+        base.cache_dir()
+    } else {
+        base.data_dir()
+    };
+    Ok(dir.join("garmin").join("store"))
 }
 
 fn state_dir() -> Result<PathBuf, Error> {

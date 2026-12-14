@@ -128,7 +128,7 @@ fn file(context: &Context) -> PathBuf {
     context.state_dir.join(format!("key-{host}"))
 }
 
-fn host(context: &Context) -> &str {
+pub fn host(context: &Context) -> &str {
     let url = context.base_url.trim_end_matches('/');
     url.rsplit('/').next().unwrap_or(url)
 }

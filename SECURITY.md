@@ -16,8 +16,11 @@ If your key may have leaked, delete it on [Garmin's key page](https://connect.ga
 | API key, only with `--insecure-storage` | A file in the state folder | None beyond the file's permissions |
 | Access token | `state.json` in the state folder | None beyond the file's permissions |
 | Settings | `config.json` in the config folder | No secrets in it |
+| Your Garmin data, only after `garmin sync` | JSON files in `store` in the data folder | None beyond the files' permissions |
 
-On Linux and macOS, the state folder is `~/.local/state/garmin`, the config folder is `~/.config/garmin`, and only your user can read the files. On Windows, they are `%LOCALAPPDATA%\garmin` and `%APPDATA%\garmin`, with the permissions of your user profile.
+On Linux and macOS, the state folder is `~/.local/state/garmin`, the config folder is `~/.config/garmin`, the data folder is `~/.local/share/garmin`, and only your user can read the files. On Windows, the state and data folders are `%LOCALAPPDATA%\garmin` and the config folder is `%APPDATA%\garmin`, with the permissions of your user profile.
+
+The synced data is your health and training history, and it stays until you delete it with `garmin store clear`. Other commands do not read or write it.
 
 **The access token can read all your Garmin data for up to 24 hours.** It is in a file because it may not fit in the credential store. Any program that runs as your user can read it. `garmin auth logout` deletes the token and the key from your computer.
 

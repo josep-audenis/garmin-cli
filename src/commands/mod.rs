@@ -6,4 +6,6 @@ pub mod doctor;
 pub mod health;
 pub mod performance;
 pub mod profile;
+pub mod store;
+pub mod sync;
 pub mod training;
