@@ -5,6 +5,8 @@ Names and units of JSON and CSV fields do not change within a major version. Bef
 ## Unreleased
 
 - `garmin training`: totals per sport, week or month, time in heart rate zones, and Garmin's training load with 7-day and 28-day averages. Each computed number is defined in `docs/metrics.md`.
+- `garmin health respiration`, `spo2` and `hydration`, per day from the daily summaries, a year per request.
+- `garmin health weight`, with body composition, in kilograms or pounds, and `garmin health fitness-age`.
 - `garmin activities download`: saves the file each activity was recorded in, such as a FIT file, or Garmin's ZIP with `--zip`. Existing files are never replaced.
 - `garmin performance vo2max`: Garmin's VO2 max estimates per day, for running and cycling.
 - `garmin performance bests`: your fastest time over each distance, such as 1 km or 5 km, from Garmin's best splits. Running by default, or any sport with `--sport`.

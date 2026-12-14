@@ -20,7 +20,10 @@ const DAYS: &str = r#"{"data": [
       "lowStressDurationInMillis": 12600000, "mediumStressDurationInMillis": 3660000,
       "highStressDurationInMillis": 60000
     },
-    "bodyBattery": {"minValue": 21, "maxValue": 88, "chargedValue": 67, "drainedValue": 60}
+    "bodyBattery": {"minValue": 21, "maxValue": 88, "chargedValue": 67, "drainedValue": 60},
+    "respiration": {"avgValue": 14, "minValue": 9, "maxValue": 22, "latestValue": 13},
+    "pulseOx": {"avgValue": 96, "minValue": 89, "latestValue": 97, "avgAltitudeInMeters": 120.5},
+    "hydration": {"goalInMl": 2500, "goalInFractionalMl": 2500.0, "consumedInMl": 1750}
   },
   {"calendarDate": "2026-02-01", "stress": null, "heartRate": {}}
 ]}"#;
@@ -89,6 +92,21 @@ fn csv_is_a_stable_contract() {
              2026-02-02,88,21,67,60\n",
         ),
         (
+            "respiration",
+            DAYS,
+            "date,avg_brpm,min_brpm,max_brpm\n2026-02-01,,,\n2026-02-02,14,9,22\n",
+        ),
+        (
+            "spo2",
+            DAYS,
+            "date,avg_spo2_pct,min_spo2_pct\n2026-02-01,,\n2026-02-02,96,89\n",
+        ),
+        (
+            "hydration",
+            DAYS,
+            "date,consumed_ml,goal_ml\n2026-02-01,,\n2026-02-02,1750,2500\n",
+        ),
+        (
             "sleep",
             NIGHTS,
             "date,sleep_score,start_time,end_time,sleep_s,deep_s,light_s,rem_s,awake_s,nap_s,avg_hr_bpm\n\
@@ -124,6 +142,9 @@ fn plain_columns() {
             "2026-02-02\t27\t93\t7:30:00\t3:30:00\t1:01:00\t0:01:00",
         ),
         ("body-battery", DAYS, "2026-02-02\t88\t21\t67\t60"),
+        ("respiration", DAYS, "2026-02-02\t14\t9\t22"),
+        ("spo2", DAYS, "2026-02-02\t96\t89"),
+        ("hydration", DAYS, "2026-02-02\t1750\t2500"),
         (
             "sleep",
             NIGHTS,
@@ -236,4 +257,94 @@ fn no_data_is_a_success() {
         let garmin = garmin(&format!("health-none-{i}"), &[body]);
         assert_eq!(health(&garmin, &[command, "--json"]), "[]\n");
     }
+}
+
+/// Newest first, as Garmin sends them. Masses are in grams.
+const WEIGHT: &str = r#"{"dailyWeightSummaries": [
+  {"summaryDate": "2026-02-02", "numOfWeightEntries": 1, "latestWeight": {
+    "weight": 72500.0, "bmi": 22.4, "bodyFat": 15.2, "bodyWater": 60.1, "boneMass": 3400,
+    "muscleMass": 35100, "sourceType": "INDEX_SCALE"}},
+  {"summaryDate": "2026-02-01", "latestWeight": {"weight": 72900.0}}
+], "totalAverage": {"weight": 72700.0}, "previousDateWeight": null}"#;
+
+#[test]
+fn weight_is_in_kilograms_or_pounds() {
+    let garmin = garmin("health-weight", &[WEIGHT, WEIGHT, WEIGHT]);
+    let args = [&["weight", "--csv"][..], &FEBRUARY].concat();
+    assert_eq!(
+        health(&garmin, &args),
+        "date,weight_kg,bmi,body_fat_pct,body_water_pct,muscle_mass_kg,bone_mass_kg\n\
+         2026-02-01,72.9,,,,,\n\
+         2026-02-02,72.5,22.4,15.2,60.1,35.1,3.4\n"
+    );
+    let request = garmin.request_lines().pop().unwrap();
+    assert!(
+        request.contains("/weight-service/weight/range/2026-02-01/2026-02-02"),
+        "{request}"
+    );
+
+    let out = health(&garmin, &[&["weight"][..], &FEBRUARY].concat());
+    assert_eq!(
+        out.lines().last(),
+        Some("2026-02-02\t72.5 kg\t22.4\t15.2\t35.1 kg")
+    );
+    assert!(
+        garmin
+            .run(&["config", "set", "units", "imperial"])
+            .status
+            .success()
+    );
+    let out = health(&garmin, &[&["weight"][..], &FEBRUARY].concat());
+    assert_eq!(
+        out.lines().last(),
+        Some("2026-02-02\t159.8 lb\t22.4\t15.2\t77.4 lb")
+    );
+}
+
+#[test]
+fn weight_covers_the_last_90_days() {
+    let garmin = garmin(
+        "health-weight-default",
+        &[r#"{"dailyWeightSummaries": []}"#],
+    );
+    assert_eq!(health(&garmin, &["weight", "--json"]), "[]\n");
+    let request = garmin.request_lines().pop().unwrap();
+    let dates: Vec<jiff::civil::Date> = request
+        .split("/range/")
+        .nth(1)
+        .unwrap()
+        .split([' ', '/', '?'])
+        .take(2)
+        .map(|d| d.parse().unwrap())
+        .collect();
+    assert_eq!((dates[1] - dates[0]).get_days(), 89);
+}
+
+#[test]
+fn fitness_age_is_one_record() {
+    let body = r#"{"chronologicalAge": 40, "fitnessAge": 35.52, "achievableFitnessAge": 33.0,
+      "previousFitnessAge": 36.1, "components": {"rhr": {"value": 48, "stale": false}},
+      "lastUpdated": "2026-02-01T08:00:00.0"}"#;
+    let garmin = garmin("health-fitness-age", &[body, body, ""]);
+    assert_eq!(
+        health(&garmin, &["fitness-age", "--csv", "--date", "2026-02-01"]),
+        "fitness_age,age,achievable_fitness_age,previous_fitness_age,last_updated\n\
+         35.52,40,33.0,36.1,2026-02-01T08:00:00.0\n"
+    );
+    let request = garmin.request_lines().pop().unwrap();
+    assert!(
+        request.contains("/fitnessage-service/fitnessage/v2/2026-02-01 "),
+        "{request}"
+    );
+
+    // Today by default.
+    health(&garmin, &["fitness-age"]);
+    let today = jiff::ZonedDateTime::now().date();
+    let request = garmin.request_lines().pop().unwrap();
+    assert!(request.contains(&format!("/v2/{today} ")), "{request}");
+
+    let out = garmin.run(&["health", "fitness-age"]);
+    assert!(out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(stderr(&out).contains("No data."));
 }

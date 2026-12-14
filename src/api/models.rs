@@ -154,6 +154,27 @@ pub struct DailySummary {
     pub intensity_minutes: Option<IntensityMinutes>,
     pub stress: Option<Stress>,
     pub body_battery: Option<BodyBattery>,
+    /// Breaths per minute.
+    pub respiration: Option<Reading>,
+    /// Percent.
+    pub pulse_ox: Option<Reading>,
+    pub hydration: Option<Hydration>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Reading {
+    pub avg_value: Option<Number>,
+    pub min_value: Option<Number>,
+    pub max_value: Option<Number>,
+}
+
+/// Milliliters.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Hydration {
+    pub goal_in_ml: Option<Number>,
+    pub consumed_in_ml: Option<Number>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -268,6 +289,39 @@ pub struct Hrv {
     pub status: Option<String>,
 }
 
+/// The latest weigh-in of one day.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DailyWeight {
+    pub summary_date: Option<String>,
+    pub latest_weight: Option<Weight>,
+}
+
+/// Masses in grams, as on the account checked. The spec gives no unit.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Weight {
+    pub weight: Option<f64>,
+    pub bmi: Option<f64>,
+    /// Percent.
+    pub body_fat: Option<f64>,
+    /// Percent.
+    pub body_water: Option<f64>,
+    pub muscle_mass: Option<f64>,
+    pub bone_mass: Option<f64>,
+}
+
+/// The spec says a list, but Garmin sends one object.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FitnessAge {
+    pub fitness_age: Option<f64>,
+    pub chronological_age: Option<Number>,
+    pub achievable_fitness_age: Option<f64>,
+    pub previous_fitness_age: Option<f64>,
+    pub last_updated: Option<String>,
+}
+
 /// One day with a VO2 max estimate. Garmin leaves out days without one.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -315,6 +369,11 @@ mod tests {
         parse::<BodyBattery>();
         parse::<Sleep>();
         parse::<MaxMet>();
+        parse::<Reading>();
+        parse::<DailyWeight>();
+        parse::<Weight>();
+        parse::<FitnessAge>();
+        parse::<Hydration>();
         parse::<Vo2Max>();
         parse::<SleepScores>();
         parse::<SleepScore>();

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 const MILE: f64 = 1609.344;
 const FOOT: f64 = 0.3048;
+const POUND: f64 = 0.453_592_37;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -35,6 +36,13 @@ impl Units {
         match self {
             Self::Metric => format!("{meters:.0} m"),
             Self::Imperial => format!("{:.0} ft", meters / FOOT),
+        }
+    }
+
+    pub fn weight(self, kilograms: f64) -> String {
+        match self {
+            Self::Metric => format!("{kilograms:.1} kg"),
+            Self::Imperial => format!("{:.1} lb", kilograms / POUND),
         }
     }
 
@@ -72,6 +80,8 @@ mod tests {
         assert_eq!(Imperial.distance_with_unit(42195.0), "26.22 mi");
         assert_eq!(Metric.elevation(1000.0), "1000 m");
         assert_eq!(Imperial.elevation(1000.0), "3281 ft");
+        assert_eq!(Metric.weight(72.04), "72.0 kg");
+        assert_eq!(Imperial.weight(72.0), "158.7 lb");
     }
 
     #[test]
