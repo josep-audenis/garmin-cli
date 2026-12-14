@@ -47,13 +47,15 @@ fn a_missing_key_is_a_problem() {
         "",
     );
     assert_eq!(out.status.code(), Some(1));
-    // On a machine without a working key store, that is a second problem.
-    assert!(
-        stdout(&out).contains("API key: problem: no API key"),
-        "{}",
-        stdout(&out)
-    );
-    assert!(stderr(&out).contains("found"), "{}", stderr(&out));
+    let text = stdout(&out);
+    // CI's Linux machines have no key store, so the key cannot be looked up there.
+    let problem = if text.contains("Key store: works") {
+        "API key: problem: no API key"
+    } else {
+        "API key: problem: not found, because the key store does not work"
+    };
+    assert!(text.contains(problem), "{text}");
+    assert_eq!(stderr(&out).trim_end(), "error: 1 problem found");
     assert_eq!(garmin.count(), 0);
 }
 

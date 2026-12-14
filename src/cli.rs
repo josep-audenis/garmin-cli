@@ -38,7 +38,7 @@ pub enum Command {
     /// Your settings in Garmin Connect, such as heart rate zones
     #[command(subcommand)]
     Profile(commands::profile::Command),
-    /// Check the key, settings and folders, without sending a request
+    /// Check the key and settings, and show the folders, without sending a request
     Doctor,
     /// Print the completion script for a shell. The README says where to put it
     Completion {

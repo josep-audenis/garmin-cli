@@ -56,3 +56,21 @@ fn completion_scripts_name_the_commands() {
     }
     assert_eq!(garmin(&["completion", "cmd"]).status.code(), Some(2));
 }
+
+#[test]
+fn completion_works_with_a_damaged_config() {
+    let dir = std::env::temp_dir().join(format!("garmin-completion-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("config.json"), "{not json").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_garmin"))
+        .args(["completion", "bash"])
+        .env("GARMIN_CLI_CONFIG_DIR", &dir)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

@@ -13,7 +13,7 @@ Names and units of JSON and CSV fields do not change within a major version. Bef
 - `garmin performance vo2max`: Garmin's VO2 max estimates per day, for running and cycling.
 - `garmin performance bests`: your fastest time over each distance, such as 1 km or 5 km, from Garmin's best splits. Running by default, or any sport with `--sport`.
 - `garmin training summary --main-sports` counts sub-sports, such as `treadmill_running`, as their main sport.
-- `garmin doctor` checks the key, the settings and the folders, without sending a request.
+- `garmin doctor` checks the key and the settings, and shows the folders it uses, without sending a request.
 - `garmin completion SHELL` prints tab completion for bash, zsh, fish, PowerShell or elvish.
 - Install with Homebrew (`josep-audenis/tap`) or Scoop (`josep-audenis/scoop-bucket`).
 

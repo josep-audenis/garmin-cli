@@ -36,6 +36,10 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: &Cli) -> Result<(), Error> {
+    // Before the config, so that a shell's startup file never fails on it.
+    if let Command::Completion { shell } = &cli.command {
+        return completion(*shell);
+    }
     // doctor reports a damaged config instead of stopping at it.
     let (config, config_error) = match Config::load() {
         Ok(config) => (config, None),
@@ -67,15 +71,17 @@ fn run(cli: &Cli) -> Result<(), Error> {
             commands::profile::run(&context.connect()?, context.units, command)
         }
         Command::Doctor => commands::doctor::run(&context, config, config_error.as_ref()),
-        Command::Completion { shell } => {
-            // Into memory first: `generate` panics if it cannot write, as when piped to `head`.
-            let mut script = Vec::new();
-            clap_complete::generate(*shell, &mut Cli::command(), "garmin", &mut script);
-            Ok(io::stdout().lock().write_all(&script)?)
-        }
+        Command::Completion { shell } => completion(*shell),
         Command::Config(command) => commands::config::run(config, command),
         Command::Api(args) => commands::api::run(&context.connect()?, args),
     }
+}
+
+fn completion(shell: clap_complete::Shell) -> Result<(), Error> {
+    // Into memory first: `generate` panics if it cannot write, as when piped to `head`.
+    let mut script = Vec::new();
+    clap_complete::generate(shell, &mut Cli::command(), "garmin", &mut script);
+    Ok(io::stdout().lock().write_all(&script)?)
 }
 
 struct Context {

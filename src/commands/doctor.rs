@@ -75,9 +75,17 @@ pub fn run(context: &Context, config: Config, config_error: Option<&Error>) -> R
                 }
             }
         }
+        // The store line above already says why.
+        Err(Error::Store(_)) => {
+            problems += 1;
+            writeln!(
+                out,
+                "API key: problem: not found, because the key store does not work"
+            )?;
+        }
+        // A broken store is a problem only when the key is not found anywhere else.
         Err(error) => {
-            // A broken store matters only when the key is not found anywhere else.
-            problems += 1 + usize::from(store.is_err());
+            problems += 1;
             writeln!(out, "API key: problem: {error}")?;
         }
     }
