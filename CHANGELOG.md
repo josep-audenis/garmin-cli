@@ -2,6 +2,10 @@
 
 Names and units of JSON and CSV fields do not change within a major version. Before 1.0, a change to them is listed here.
 
+## Unreleased
+
+- `garmin training fitness`: fitness, fatigue and form per day from Garmin's training load, after the impulse-response model of Banister et al. Defined, with its sources and limits, in `docs/metrics.md`.
+
 ## 0.3.0
 
 Your history on your own computer. `garmin sync` keeps a year of activities and health data in JSON files, then fetches only what is new, and `--offline` reads them with no request and no key. No JSON or CSV field of 0.2.0 changed.

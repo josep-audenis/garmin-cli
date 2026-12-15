@@ -112,6 +112,7 @@ garmin training summary                     # per sport, the last 28 days
 garmin training summary --main-sports       # trail and treadmill runs count as running
 garmin training volume --last 1y --by month
 garmin training zones | load
+garmin training fitness --last 6m           # fitness, fatigue and form from your load
 garmin performance bests                    # fastest 1 km, 5 km... in the last year
 garmin performance vo2max --last 1y
 

@@ -243,3 +243,41 @@ fn summary_can_count_sub_sports_as_their_main_sport() {
     );
     assert_eq!(garmin.count(), 2);
 }
+
+#[test]
+fn fitness_counts_126_days_before_the_range() {
+    let garmin = garmin("training-fitness", ACTIVITIES);
+    let args = [
+        "fitness",
+        "--csv",
+        "--from",
+        "2026-03-04",
+        "--to",
+        "2026-03-04",
+    ];
+    let (fit, tired) = (1.0 - (-1.0 / 42.0_f64).exp(), 1.0 - (-1.0 / 7.0_f64).exp());
+    // 100 two days before, and 80 on the day.
+    let fitness = fit * (100.0 * (-2.0 / 42.0_f64).exp() + 80.0);
+    let fatigue = tired * (100.0 * (-2.0 / 7.0_f64).exp() + 80.0);
+    let csv = training(&garmin, &args);
+    let row: Vec<f64> = csv
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split(',')
+        .skip(1)
+        .map(|v| v.parse().unwrap())
+        .collect();
+    assert_eq!(
+        csv.lines().next(),
+        Some("date,training_load,fitness,fatigue,form")
+    );
+    assert_eq!(row[0], 80.0);
+    assert!((row[1] - fitness).abs() < 1e-9, "{csv}");
+    assert!((row[2] - fatigue).abs() < 1e-9, "{csv}");
+    assert!((row[3] - (fitness - fatigue)).abs() < 1e-9, "{csv}");
+    assert_eq!(
+        requested(&garmin),
+        ("2025-10-29".into(), "2026-03-04".into())
+    );
+}
