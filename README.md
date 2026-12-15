@@ -1,5 +1,10 @@
 # garmin
 
+[![CI](https://github.com/josep-audenis/garmin-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/josep-audenis/garmin-cli/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/garmincli.svg)](https://crates.io/crates/garmincli)
+[![MSRV 1.89](https://img.shields.io/badge/rust-1.89%2B-blue.svg)](https://www.rust-lang.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Your Garmin Connect data in the terminal. Unofficial, not affiliated with Garmin.
 
 ```
@@ -187,7 +192,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-The tests never contact Garmin and need no key. Open an issue before making larger changes, and never put real keys or health data in an issue or a pull request.
+The tests never contact Garmin and need no key. Open an issue before making larger changes, and never put real keys or health data in an issue or a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 
 ## License
 
