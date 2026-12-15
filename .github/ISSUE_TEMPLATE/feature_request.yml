@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest a command or an improvement.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This tool uses only Garmin's official Personal API, so it can only show what that API returns. Training readiness, training status, race predictions and sleep-stage timelines are not in it.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The question you want answered from your data, or the task you want to script.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could look
+      description: Optional. An example command and its output.
