@@ -1,0 +1,10 @@
+# Cargo only: action versions in release.yml come from dist-workspace.toml, so update them there.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      cargo:
+        patterns: ["*"]
