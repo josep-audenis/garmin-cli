@@ -37,6 +37,9 @@ pub enum Command {
     Zones(Args),
     /// Garmin's training load per day, with 7-day and 28-day averages. Without dates, the last 28 days
     Load(Args),
+    /// Fitness, fatigue and form per day, from Garmin's training load. Without dates, the last 90
+    /// days
+    Fitness(Args),
 }
 
 #[derive(Debug, clap::Args)]
@@ -99,6 +102,14 @@ pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
                 (from, to),
             );
             output::print(&args.output, units, &rows, &LOAD)
+        }
+        Command::Fitness(args) => {
+            let (from, to) = args.dates.range_or_last(90)?;
+            // Days before the range count too, so that its first values are nearly settled.
+            let start = from.saturating_sub(WARM_UP_DAYS.days());
+            let activities = activities(&context.source(args.offline)?, (start, to))?;
+            let rows = fitness(&activities, start, (from, to));
+            output::print(&args.output, units, &rows, &FITNESS)
         }
     }
 }
@@ -304,14 +315,20 @@ struct Load {
     load_28d_avg: f64,
 }
 
-/// One line per day of the range. `activities` must also cover the 27 days before it.
-fn load(activities: &[Activity], (from, to): (Date, Date)) -> Vec<Load> {
+/// Garmin's training load of each day with activities.
+fn daily_load(activities: &[Activity]) -> BTreeMap<Date, f64> {
     let mut daily: BTreeMap<Date, f64> = BTreeMap::new();
     for activity in activities {
         if let Some(day) = day(activity) {
             *daily.entry(day).or_default() += activity.activity_training_load.unwrap_or(0.0);
         }
     }
+    daily
+}
+
+/// One line per day of the range. `activities` must also cover the 27 days before it.
+fn load(activities: &[Activity], (from, to): (Date, Date)) -> Vec<Load> {
+    let daily = daily_load(activities);
     let average = |last: Date, days: i64| {
         let first = last.saturating_sub((days - 1).days());
         daily.range(first..=last).map(|(_, load)| load).sum::<f64>() / days as f64
@@ -334,6 +351,54 @@ const LOAD: [Column<Load>; 4] = [
     Column::right("28-DAY AVG", |l| Some(format!("{:.0}", l.load_28d_avg))),
 ];
 
+/// Days for fitness and fatigue to fall to 1/e of a day's load. Coggan's nominal values, not
+/// fitted per person: see docs/metrics.md.
+const FITNESS_DAYS: f64 = 42.0;
+const FATIGUE_DAYS: f64 = 7.0;
+/// Three times the fitness days: what came before weighs e^-3, about 5%.
+const WARM_UP_DAYS: i64 = 126;
+
+#[derive(Serialize)]
+struct Fitness {
+    date: String,
+    training_load: f64,
+    fitness: f64,
+    fatigue: f64,
+    form: f64,
+}
+
+/// One line per day of the range. Each day's load is added to fitness and fatigue, which decay
+/// exponentially. They start at 0 on `start`, so `activities` should cover from there.
+fn fitness(activities: &[Activity], start: Date, (from, to): (Date, Date)) -> Vec<Fitness> {
+    let daily = daily_load(activities);
+    let share = |days: f64| 1.0 - (-1.0 / days).exp();
+    let (mut fitness, mut fatigue) = (0.0, 0.0);
+    let mut rows = Vec::new();
+    for date in start.series(1.day()).take_while(|date| *date <= to) {
+        let load = daily.get(&date).copied().unwrap_or(0.0);
+        fitness += share(FITNESS_DAYS) * (load - fitness);
+        fatigue += share(FATIGUE_DAYS) * (load - fatigue);
+        if date >= from {
+            rows.push(Fitness {
+                date: date.to_string(),
+                training_load: load,
+                fitness,
+                fatigue,
+                form: fitness - fatigue,
+            });
+        }
+    }
+    rows
+}
+
+const FITNESS: [Column<Fitness>; 5] = [
+    Column::left("DATE", |f| Some(f.date.clone())),
+    Column::right("LOAD", |f| Some(format!("{:.0}", f.training_load))),
+    Column::right("FITNESS", |f| Some(format!("{:.0}", f.fitness))),
+    Column::right("FATIGUE", |f| Some(format!("{:.0}", f.fatigue))),
+    Column::right("FORM", |f| Some(format!("{:.0}", f.form))),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,5 +411,41 @@ mod tests {
         assert_eq!(Period::Week.start(date(2026, 3, 2)), date(2026, 3, 2));
         assert_eq!(Period::Week.start(date(2027, 1, 1)), date(2026, 12, 28));
         assert_eq!(Period::Month.start(date(2028, 2, 29)), date(2028, 2, 1));
+    }
+
+    fn on(day: Date, load: f64) -> Activity {
+        Activity {
+            start_time_local: Some(format!("{day} 08:00:00")),
+            activity_training_load: Some(load),
+            ..Activity::default()
+        }
+    }
+
+    #[test]
+    fn fitness_and_fatigue_decay_from_each_days_load() {
+        let start = date(2026, 3, 1);
+        let rows = fitness(&[on(start, 100.0)], start, (start, date(2026, 3, 2)));
+        let (fit, tired) = (1.0 - (-1.0 / 42.0_f64).exp(), 1.0 - (-1.0 / 7.0_f64).exp());
+        assert!((rows[0].fitness - 100.0 * fit).abs() < 1e-9);
+        assert!((rows[0].fatigue - 100.0 * tired).abs() < 1e-9);
+        // A day later, with no load, each has fallen by e^(-1/days).
+        assert!((rows[1].fitness - 100.0 * fit * (-1.0 / 42.0_f64).exp()).abs() < 1e-9);
+        assert!((rows[1].fatigue - 100.0 * tired * (-1.0 / 7.0_f64).exp()).abs() < 1e-9);
+        assert!((rows[1].form - (rows[1].fitness - rows[1].fatigue)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_same_load_every_day_settles_at_that_load() {
+        let start = date(2025, 1, 1);
+        let end = date(2026, 1, 1);
+        let days: Vec<Activity> = start
+            .series(1.day())
+            .take_while(|day| *day <= end)
+            .map(|day| on(day, 50.0))
+            .collect();
+        let last = fitness(&days, start, (end, end)).remove(0);
+        assert!((last.fitness - 50.0).abs() < 0.01, "{}", last.fitness);
+        assert!((last.fatigue - 50.0).abs() < 1e-9);
+        assert!(last.form.abs() < 0.01);
     }
 }

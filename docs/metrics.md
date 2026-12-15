@@ -66,6 +66,28 @@ Limits:
 
 Example: a load of 100 on 2 March and 80 on 4 March 2026, and nothing else, give these values for 10 March: a load of 0, a 7-day average of 80 / 7 = 11.43, and a 28-day average of 180 / 28 = 6.43.
 
+## Fitness and fatigue: `training fitness`
+
+| Field | Definition |
+| --- | --- |
+| `training_load` | Sum of Garmin's `activityTrainingLoad` for the activities that started that day. 0 on a day without activities |
+| `fitness` | The day's load, plus the loads of earlier days, each weighted by e^(-days ago / 42), scaled so that the same load every day gives that load |
+| `fatigue` | The same, with 7 days instead of 42 |
+| `form` | `fitness` minus `fatigue` |
+
+Each day: fitness = previous fitness + (1 - e^(-1/42)) × (load - previous fitness), and the same for fatigue with 7. Both start at 0 on the 126th day before the range, which this tool also fetches, so what came before that day weighs at most e^(-3), about 5%.
+
+Source: the impulse-response model of Banister et al. (1975, *Australian Journal of Sports Medicine* 7(3):57-61) and Calvert et al. ([1976](https://doi.org/10.1109/TSMC.1976.5409179)). In it, each day's training adds to a fitness component and a fatigue component that decay exponentially, and performance is modelled as fitness minus fatigue, each multiplied by a gain fitted to the athlete.
+
+Limits:
+
+- The model was fitted per athlete. This tool fits nothing: it uses 42 and 7 days for everyone, and equal gains, so `form` is a plain difference. The 42 and 7 days are not Banister's; they are nominal values that later coaching software chose. Different people respond with different time constants.
+- Its input was a training impulse the authors defined, not Garmin's training load, which Garmin does not document.
+- The model's parameters are hard to estimate reliably even from good data ([Hellard et al., 2006](https://doi.org/10.1080/02640410500244697)), the fatigue component improved the fit in only some athletes ([Busso et al., 1991](https://doi.org/10.1152/jappl.1991.71.5.2044)), and the response to training changes with the training itself ([Busso, 2003](https://doi.org/10.1249/01.MSS.0000074465.13621.37)).
+- So the numbers describe how your recent load compares with your longer-term load. They do not predict performance, and they are not Garmin's training status.
+
+Example: a load of 100 on 2 March and 80 on 4 March 2026, and nothing in the 126 days before, give these values for 4 March: fitness = (1 - e^(-1/42)) × (100 × e^(-2/42) + 80) = 4.13, fatigue = (1 - e^(-1/7)) × (100 × e^(-2/7) + 80) = 20.65, and form = -16.53.
+
 ## Bests: `performance bests`
 
 | Field | Definition |
