@@ -38,7 +38,7 @@ pub enum Command {
     /// Garmin's training load per day, with 7-day and 28-day averages. Without dates, the last 28 days
     Load(Args),
     /// Fitness, fatigue and form per day, from Garmin's training load. Without dates, the last 90
-    /// days
+    /// days. Also reads the 126 days before them
     Fitness(Args),
 }
 
@@ -371,13 +371,15 @@ struct Fitness {
 /// exponentially. They start at 0 on `start`, so `activities` should cover from there.
 fn fitness(activities: &[Activity], start: Date, (from, to): (Date, Date)) -> Vec<Fitness> {
     let daily = daily_load(activities);
-    let share = |days: f64| 1.0 - (-1.0 / days).exp();
+    // The share of a day's load in each, so that the same load every day settles at that load.
+    let fitness_share = 1.0 - (-1.0 / FITNESS_DAYS).exp();
+    let fatigue_share = 1.0 - (-1.0 / FATIGUE_DAYS).exp();
     let (mut fitness, mut fatigue) = (0.0, 0.0);
     let mut rows = Vec::new();
     for date in start.series(1.day()).take_while(|date| *date <= to) {
         let load = daily.get(&date).copied().unwrap_or(0.0);
-        fitness += share(FITNESS_DAYS) * (load - fitness);
-        fatigue += share(FATIGUE_DAYS) * (load - fatigue);
+        fitness += fitness_share * (load - fitness);
+        fatigue += fatigue_share * (load - fatigue);
         if date >= from {
             rows.push(Fitness {
                 date: date.to_string(),
@@ -396,7 +398,8 @@ const FITNESS: [Column<Fitness>; 5] = [
     Column::right("LOAD", |f| Some(format!("{:.0}", f.training_load))),
     Column::right("FITNESS", |f| Some(format!("{:.0}", f.fitness))),
     Column::right("FATIGUE", |f| Some(format!("{:.0}", f.fatigue))),
-    Column::right("FORM", |f| Some(format!("{:.0}", f.form))),
+    // Adding 0 turns -0 into 0, so that a form just below 0 does not print as -0.
+    Column::right("FORM", |f| Some(format!("{:.0}", f.form.round() + 0.0))),
 ];
 
 #[cfg(test)]

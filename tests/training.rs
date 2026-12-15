@@ -280,4 +280,18 @@ fn fitness_counts_126_days_before_the_range() {
         requested(&garmin),
         ("2025-10-29".into(), "2026-03-04".into())
     );
+    // The token and one page of activities.
+    assert_eq!(garmin.count(), 2);
+}
+
+#[test]
+fn a_form_just_below_0_prints_as_0() {
+    // 4 March: a load of 1 the day before gives a form of about -0.1.
+    let one = r#"[{"activityId": 1, "startTimeLocal": "2026-03-03 08:00:00", "activityTrainingLoad": 1}]"#;
+    let garmin = garmin("training-fitness-zero", one);
+    let out = training(
+        &garmin,
+        &["fitness", "--from", "2026-03-04", "--to", "2026-03-04"],
+    );
+    assert_eq!(out, "2026-03-04\t0\t0\t0\t0\n");
 }

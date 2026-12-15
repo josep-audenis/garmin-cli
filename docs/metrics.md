@@ -81,12 +81,15 @@ Source: the impulse-response model of Banister et al. (1975, *Australian Journal
 
 Limits:
 
-- The model was fitted per athlete. This tool fits nothing: it uses 42 and 7 days for everyone, and equal gains, so `form` is a plain difference. The 42 and 7 days are not Banister's; they are nominal values that later coaching software chose. Different people respond with different time constants.
+- The model was fitted per athlete. This tool fits nothing: it uses 42 and 7 days for everyone, and fixed gains instead of fitted ones. Each component is divided by its total weight, so the same load every day gives a form of 0. In the model's terms, a day's load counts about 5.7 times as much toward fatigue as toward fitness. The 42 and 7 days are not Banister's; they are nominal values that later coaching software chose. Different people respond with different time constants.
 - Its input was a training impulse the authors defined, not Garmin's training load, which Garmin does not document.
 - The model's parameters are hard to estimate reliably even from good data ([Hellard et al., 2006](https://doi.org/10.1080/02640410500244697)), the fatigue component improved the fit in only some athletes ([Busso et al., 1991](https://doi.org/10.1152/jappl.1991.71.5.2044)), and the response to training changes with the training itself ([Busso, 2003](https://doi.org/10.1249/01.MSS.0000074465.13621.37)).
+- Activities without a training load from Garmin count as rest, which lowers fatigue and raises form.
+- Days before your first activity, and offline the days before what `garmin sync` stored, count as 0. Fitness then starts low and takes about 126 days to settle. Offline, a warning names the first missing day.
+- Today is not over, so its fatigue can still rise and its form can still fall. Days after today count as rest: they show the values decaying, not a forecast.
 - So the numbers describe how your recent load compares with your longer-term load. They do not predict performance, and they are not Garmin's training status.
 
-Example: a load of 100 on 2 March and 80 on 4 March 2026, and nothing in the 126 days before, give these values for 4 March: fitness = (1 - e^(-1/42)) × (100 × e^(-2/42) + 80) = 4.13, fatigue = (1 - e^(-1/7)) × (100 × e^(-2/7) + 80) = 20.65, and form = -16.53.
+Example: a load of 100 on 2 March and 80 on 4 March 2026, and nothing in the 126 days before, give these values for 4 March: fitness = (1 - e^(-1/42)) × (100 × e^(-2/42) + 80) = 4.13, fatigue = (1 - e^(-1/7)) × (100 × e^(-2/7) + 80) = 20.65, and form = -16.53, from the unrounded values.
 
 ## Bests: `performance bests`
 
