@@ -27,8 +27,9 @@ fn activity(id: u64, day: Date, sport: &str, name: &str) -> String {
     format!(
         r#"{{"activityId": {id}, "activityName": "{name}", "startTimeLocal": "{day} 07:30:00",
             "activityType": {{"typeKey": "{sport}"}}, "distance": 5000.0, "duration": 1500.0,
-            "fastestSplit_1000": {}, "averageHR": 150.0, "avgGradeAdjustedSpeed": 3.5}}"#,
-        280 + id
+            "fastestSplit_1000": {}, "averageHR": 150.0, "avgGradeAdjustedSpeed": {}}}"#,
+        280 + id,
+        3.0 + 0.5 * id as f64
     )
 }
 
@@ -252,9 +253,20 @@ fn training_and_bests_read_the_store() {
     let out = garmin.run(&["performance", "efficiency", "--offline", "--json"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let runs: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
-    // The two runs, from the stored grade-adjusted speed: 3.5 m/s at 150 beats a minute.
-    assert_eq!(runs.len(), 2);
-    assert!(runs.iter().all(|r| r["efficiency_m_per_beat"] == 1.4));
+    // The two runs, oldest first, from the stored grade-adjusted speeds: 3.5 and 4.0 m/s at 150
+    // beats a minute.
+    let ids: Vec<_> = runs
+        .iter()
+        .map(|r| r["activity_id"].as_u64().unwrap())
+        .collect();
+    let efficiency: Vec<_> = runs
+        .iter()
+        .map(|r| r["efficiency_m_per_beat"].clone())
+        .collect();
+    assert_eq!(
+        (ids, efficiency),
+        (vec![1, 2], vec![1.4.into(), 1.6.into()])
+    );
     assert_eq!(garmin.count(), 21);
 }
 

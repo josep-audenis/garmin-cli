@@ -114,10 +114,8 @@ fn bests_read_each_distance_from_its_own_field() {
     );
 }
 
-/// Out of order, with a day that has only the whole value, a cycling-only day, and the extra
-/// fields Garmin sends.
-/// Newest first. Activity 1 has no heart rate, and activity 2, on a treadmill, a grade-adjusted
-/// speed of 0, which is none.
+/// Newest first. Activity 1 has no heart rate, activity 4 a heart rate of 0, activity 5 speeds of
+/// 0, and activity 2, on a treadmill, a grade-adjusted speed of 0, which is none.
 const EFFICIENCY: &str = r#"[
   {"activityId": 3, "activityName": "Hills", "startTimeLocal": "2026-03-10 07:00:00",
    "activityType": {"typeKey": "trail_running"}, "duration": 3600, "averageHR": 144,
@@ -125,6 +123,10 @@ const EFFICIENCY: &str = r#"[
   {"activityId": 2, "activityName": "Treadmill", "startTimeLocal": "2026-03-05 07:00:00",
    "activityType": {"typeKey": "treadmill_running"}, "duration": 1800, "averageHR": 140,
    "averageSpeed": 2.8, "avgGradeAdjustedSpeed": 0},
+  {"activityId": 5, "startTimeLocal": "2026-03-03 07:00:00", "activityType": {"typeKey": "running"},
+   "averageHR": 150, "averageSpeed": 0, "avgGradeAdjustedSpeed": 0},
+  {"activityId": 4, "startTimeLocal": "2026-03-02 07:00:00", "activityType": {"typeKey": "running"},
+   "averageHR": 0, "averageSpeed": 3.0},
   {"activityId": 1, "startTimeLocal": "2026-03-01 07:00:00",
    "activityType": {"typeKey": "running"}, "averageSpeed": 3.0}
 ]"#;
@@ -176,6 +178,8 @@ fn efficiency_covers_the_last_90_days_of_one_sport() {
     assert_eq!((date("endDate") - date("startDate")).get_days(), 89);
 }
 
+/// Out of order, with a day that has only the whole value, a cycling-only day, and the extra
+/// fields Garmin sends.
 const VO2MAX: &str = r#"[
   {"generic": {"calendarDate": "2026-03-05", "vo2MaxValue": 49.0}, "cycling": null},
   {"generic": {"calendarDate": "2026-03-02", "vo2MaxPreciseValue": 51.3, "vo2MaxValue": 51.0,
