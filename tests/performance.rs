@@ -116,6 +116,66 @@ fn bests_read_each_distance_from_its_own_field() {
 
 /// Out of order, with a day that has only the whole value, a cycling-only day, and the extra
 /// fields Garmin sends.
+/// Newest first. Activity 1 has no heart rate, and activity 2, on a treadmill, a grade-adjusted
+/// speed of 0, which is none.
+const EFFICIENCY: &str = r#"[
+  {"activityId": 3, "activityName": "Hills", "startTimeLocal": "2026-03-10 07:00:00",
+   "activityType": {"typeKey": "trail_running"}, "duration": 3600, "averageHR": 144,
+   "averageSpeed": 2.5, "avgGradeAdjustedSpeed": 3.0},
+  {"activityId": 2, "activityName": "Treadmill", "startTimeLocal": "2026-03-05 07:00:00",
+   "activityType": {"typeKey": "treadmill_running"}, "duration": 1800, "averageHR": 140,
+   "averageSpeed": 2.8, "avgGradeAdjustedSpeed": 0},
+  {"activityId": 1, "startTimeLocal": "2026-03-01 07:00:00",
+   "activityType": {"typeKey": "running"}, "averageSpeed": 3.0}
+]"#;
+
+fn efficiency(garmin: &Garmin, args: &[&str]) -> String {
+    let out = garmin.run(&[&["performance", "efficiency"], args].concat());
+    assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn efficiency_prefers_grade_adjusted_speed_and_needs_a_heart_rate() {
+    let garmin = garmin("efficiency", EFFICIENCY);
+    let args = ["--csv", "--from", "2026-03-01", "--to", "2026-03-31"];
+    assert_eq!(
+        efficiency(&garmin, &args),
+        "date,sport,activity_id,activity_name,duration_s,average_hr_bpm,average_speed_m_s,\
+         grade_adjusted_speed_m_s,efficiency_m_per_beat\n\
+         2026-03-05,treadmill_running,2,Treadmill,1800.0,140.0,2.8,,1.2\n\
+         2026-03-10,trail_running,3,Hills,3600.0,144.0,2.5,3.0,1.25\n"
+    );
+    assert_eq!(garmin.count(), 2);
+    let request = garmin.request_lines().pop().unwrap();
+    assert!(request.contains("activityType=running"), "{request}");
+
+    let garmin = self::garmin("efficiency-plain", EFFICIENCY);
+    let last = efficiency(&garmin, &[]).lines().last().unwrap().to_owned();
+    assert_eq!(
+        last,
+        "2026-03-10\ttrail_running\t1:00:00\t144\t9.0 km/h (6:40 /km)\t\
+         10.8 km/h (5:33 /km)\t1.25\t3\tHills"
+    );
+}
+
+#[test]
+fn efficiency_covers_the_last_90_days_of_one_sport() {
+    let garmin = garmin("efficiency-sport", "[]");
+    assert_eq!(
+        efficiency(&garmin, &["--sport", "cycling", "--json"]),
+        "[]\n"
+    );
+    let request = garmin.request_lines().pop().unwrap();
+    assert!(request.contains("activityType=cycling"), "{request}");
+    let date = |name: &str| -> jiff::civil::Date {
+        request.split(&format!("{name}=")).nth(1).unwrap()[..10]
+            .parse()
+            .unwrap()
+    };
+    assert_eq!((date("endDate") - date("startDate")).get_days(), 89);
+}
+
 const VO2MAX: &str = r#"[
   {"generic": {"calendarDate": "2026-03-05", "vo2MaxValue": 49.0}, "cycling": null},
   {"generic": {"calendarDate": "2026-03-02", "vo2MaxPreciseValue": 51.3, "vo2MaxValue": 51.0,

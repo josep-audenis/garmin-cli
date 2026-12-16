@@ -140,6 +140,34 @@ Limits:
 
 Example: 1 km times of 200 s on 5 March and again on 20 March, and 210 s on 10 March, give 200 s on 5 March.
 
+## Efficiency: `performance efficiency`
+
+One line per activity of the chosen sport that has an average heart rate and a speed, oldest first. The sport is `running` by default, which includes trail and treadmill runs.
+
+| Field | Definition |
+| --- | --- |
+| `date`, `sport`, `activity_id`, `activity_name` | The activity |
+| `duration_s` | Garmin's `duration` |
+| `average_hr_bpm` | Garmin's `averageHR`, in beats per minute |
+| `average_speed_m_s` | Garmin's `averageSpeed`, in meters per second |
+| `grade_adjusted_speed_m_s` | Garmin's `avgGradeAdjustedSpeed`, its average speed adjusted for the gradient. Empty when Garmin sends none or 0, as for treadmill runs and rides |
+| `efficiency_m_per_beat` | `grade_adjusted_speed_m_s`, or `average_speed_m_s` without it, times 60, divided by `average_hr_bpm`: the meters covered per heartbeat |
+
+Higher means more distance for each heartbeat.
+
+Source: Joe Friel, [Efficiency Factor and Decoupling](https://www.trainingpeaks.com/blog/efficiency-factor-and-decoupling/), on the TrainingPeaks blog. Friel defines efficiency as the distance or power produced per heartbeat, and says the ratio is reliable only across quite similar workouts. The article cites no study, and no peer-reviewed definition was found.
+
+Limits:
+
+- Friel divides TrainingPeaks' own normalized speed or power by heart rate. This tool divides Garmin's grade-adjusted or average speed, and Garmin does not document how it adjusts for gradient, so the numbers differ from Friel's.
+- Only similar activities compare: steady, easy efforts on similar terrain and in similar conditions. Intervals, races, heat, altitude, fatigue and caffeine all change heart rate.
+- One list can mix grade-adjusted and plain speeds, as with outdoor and treadmill runs. On a treadmill, the watch estimates the speed.
+- For cycling, speed depends on terrain, wind and position more than on the rider. Friel uses power for cycling, which this tool does not read.
+- Errors in the heart rate or speed from the device go straight into the ratio.
+- Friel says a rising efficiency over similar steady workouts may indicate improved aerobic fitness. This tool claims nothing more, and makes no prediction.
+
+Example: a grade-adjusted speed of 3.0 m/s at an average of 144 beats per minute gives 3.0 × 60 / 144 = 1.25 m per beat.
+
 ## Garmin's numbers
 
 These are computed by Garmin, on the watch or on its servers. This tool does not recompute or adjust them, and Garmin does not publish how most of them are made:

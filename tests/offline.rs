@@ -27,7 +27,7 @@ fn activity(id: u64, day: Date, sport: &str, name: &str) -> String {
     format!(
         r#"{{"activityId": {id}, "activityName": "{name}", "startTimeLocal": "{day} 07:30:00",
             "activityType": {{"typeKey": "{sport}"}}, "distance": 5000.0, "duration": 1500.0,
-            "fastestSplit_1000": {}}}"#,
+            "fastestSplit_1000": {}, "averageHR": 150.0, "avgGradeAdjustedSpeed": 3.5}}"#,
         280 + id
     )
 }
@@ -142,7 +142,10 @@ fn every_training_command_reads_the_store_without_a_key() {
         &["training", "volume"],
         &["training", "zones"],
         &["training", "load"],
+        &["training", "fitness"],
+        &["training", "monotony"],
         &["performance", "bests"],
+        &["performance", "efficiency"],
     ] {
         let mut command = garmin.command(&[command, &["--offline", "--last", "60d"]].concat());
         let out = garmin.finish(command.env_remove("GARMIN_PERSONAL_API_KEY"), "");
@@ -245,6 +248,13 @@ fn training_and_bests_read_the_store() {
     let km = bests.iter().find(|b| b["distance_m"] == 1000.0).unwrap();
     // The faster of the two runs; the ride is not a run.
     assert_eq!(km["activity_id"], 1);
+
+    let out = garmin.run(&["performance", "efficiency", "--offline", "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let runs: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
+    // The two runs, from the stored grade-adjusted speed: 3.5 m/s at 150 beats a minute.
+    assert_eq!(runs.len(), 2);
+    assert!(runs.iter().all(|r| r["efficiency_m_per_beat"] == 1.4));
     assert_eq!(garmin.count(), 21);
 }
 
