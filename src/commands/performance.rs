@@ -180,6 +180,7 @@ fn sport(activity: &Activity) -> Option<String> {
     activity.activity_type.as_ref()?.type_key.clone()
 }
 
+// The serialized fields are a public contract, like those of `Best`.
 #[derive(Serialize)]
 struct Efficiency {
     date: Option<String>,

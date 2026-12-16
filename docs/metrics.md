@@ -1,6 +1,6 @@
 # Metrics
 
-`garmin training` and `garmin performance bests` compute some numbers themselves from Garmin's activity list. They are calculated by this tool, not by Garmin, and Garmin Connect may show different numbers for similar ideas. They describe what you recorded. They are not medical or training advice.
+`garmin training`, `garmin performance bests` and `garmin performance efficiency` compute some numbers themselves from Garmin's activity list. They are calculated by this tool, not by Garmin, and Garmin Connect may show different numbers for similar ideas. They describe what you recorded. They are not medical or training advice.
 
 All of them come from one list of activities, so they cost few requests.
 
@@ -163,6 +163,8 @@ Limits:
 - Only similar activities compare: steady, easy efforts on similar terrain and in similar conditions. Intervals, races, heat, altitude, fatigue and caffeine all change heart rate.
 - One list can mix grade-adjusted and plain speeds, as with outdoor and treadmill runs. On a treadmill, the watch estimates the speed.
 - For cycling, speed depends on terrain, wind and position more than on the rider. Friel uses power for cycling, which this tool does not read.
+- Heart rate lags behind speed, so a short activity, such as a warm-up saved on its own, gives a higher ratio.
+- Indoor rides and pool swims have a speed that the device estimates or that Garmin derives, and a heart rate taken in water can be unreliable. How Garmin fills them was not checked.
 - Errors in the heart rate or speed from the device go straight into the ratio.
 - Friel says a rising efficiency over similar steady workouts may indicate improved aerobic fitness. This tool claims nothing more, and makes no prediction.
 
@@ -186,6 +188,6 @@ These change only the unit or the clock. JSON and CSV keep the full value. Table
 
 - **Weight, muscle mass and bone mass.** Garmin sent grams on the account checked; its spec gives no unit. JSON and CSV show kilograms, grams divided by 1,000. With imperial units the table shows pounds, with 1 lb = 0.45359237 kg.
 - **Durations.** Garmin sends some durations, such as stress durations, in milliseconds. They are shown in seconds.
-- **Distance, elevation and speed.** JSON and CSV are always metric, with speed in m/s. With imperial units the table uses 1 mile = 1,609.344 m and 1 foot = 0.3048 m. Tables show speed in km/h or mph, each with the pace at that speed: the time for one kilometre or mile.
+- **Distance, elevation and speed.** JSON and CSV are always metric, with speed in m/s. With imperial units the table uses 1 mile = 1,609.344 m and 1 foot = 0.3048 m. Tables show speed in km/h or mph, each with the pace at that speed: the time for one kilometre or mile. Efficiency stays in meters per heartbeat in every format.
 - **Start and end times** (activities and sleep). Garmin sends each time both in local time and in GMT. The offset shown, such as `+01:00`, is their difference. Without a GMT time, the time is shown without an offset.
 - **Heart rate samples** (`health heart-rate`). Garmin sends each sample in GMT, plus the start of the day in GMT and in local time. The difference between those two is applied to every sample of the day. Without those two times, samples are shown in GMT, with a `Z`. Garmin sends no time zone, so on a day the clocks change, or you change time zones, local times after the change are off by that change. The moment itself is right.
