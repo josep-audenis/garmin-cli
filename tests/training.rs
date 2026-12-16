@@ -295,3 +295,30 @@ fn a_form_just_below_0_prints_as_0() {
     );
     assert_eq!(out, "2026-03-04\t0\t0\t0\t0\n");
 }
+
+#[test]
+fn monotony_takes_whole_weeks_from_monday() {
+    let garmin = garmin("training-monotony", ACTIVITIES);
+    // Wednesday to the next Sunday: two weeks from Monday 2 March.
+    let args = [
+        "monotony",
+        "--csv",
+        "--from",
+        "2026-03-04",
+        "--to",
+        "2026-03-15",
+    ];
+    let csv = training(&garmin, &args);
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "week_start,days,training_load,daily_load_mean,daily_load_sd,monotony,strain"
+    );
+    assert!(lines[1].starts_with("2026-03-02,7,180.0,"), "{csv}");
+    // The second week's only activity has no load, so every day is 0.
+    assert_eq!(lines[2], "2026-03-09,7,0.0,0.0,0.0,,");
+    assert_eq!(
+        requested(&garmin),
+        ("2026-03-02".into(), "2026-03-15".into())
+    );
+}

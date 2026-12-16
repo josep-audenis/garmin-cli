@@ -40,6 +40,9 @@ pub enum Command {
     /// Fitness, fatigue and form per day, from Garmin's training load. Without dates, the last 90
     /// days. Also reads the 126 days before them
     Fitness(Args),
+    /// Monotony and strain per week, from Garmin's training load. Weeks start on Monday. Without
+    /// dates, the last 12 weeks
+    Monotony(Args),
 }
 
 #[derive(Debug, clap::Args)]
@@ -110,6 +113,12 @@ pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
             let activities = activities(&context.source(args.offline)?, (start, to))?;
             let rows = fitness(&activities, start, (from, to));
             output::print(&args.output, units, &rows, &FITNESS)
+        }
+        Command::Monotony(args) => {
+            let (from, to) = args.dates.range_or_last(84)?;
+            let range = (Period::Week.start(from), to);
+            let rows = monotony(&activities(&context.source(args.offline)?, range)?, range);
+            output::print(&args.output, units, &rows, &MONOTONY)
         }
     }
 }
@@ -402,6 +411,59 @@ const FITNESS: [Column<Fitness>; 5] = [
     Column::right("FORM", |f| Some(format!("{:.0}", f.form.round() + 0.0))),
 ];
 
+#[derive(Serialize)]
+struct Monotony {
+    /// The Monday of the week.
+    week_start: String,
+    /// Days of the week counted: 7, or fewer for a week that the range ends in.
+    days: u32,
+    training_load: f64,
+    daily_load_mean: f64,
+    /// Population standard deviation of the daily loads.
+    daily_load_sd: f64,
+    /// `None` when every day had the same load, as the ratio is then undefined.
+    monotony: Option<f64>,
+    strain: Option<f64>,
+}
+
+/// One line per week from `from`, a Monday, to `to`. Days without activities count as 0.
+fn monotony(activities: &[Activity], (from, to): (Date, Date)) -> Vec<Monotony> {
+    let daily = daily_load(activities);
+    let mut rows = Vec::new();
+    for week in from.series(1.week()).take_while(|week| *week <= to) {
+        let loads: Vec<f64> = week
+            .series(1.day())
+            .take(7)
+            .take_while(|day| *day <= to)
+            .map(|day| daily.get(&day).copied().unwrap_or(0.0))
+            .collect();
+        let days = loads.len() as f64;
+        let total: f64 = loads.iter().sum();
+        let mean = total / days;
+        let sd = (loads.iter().map(|load| (load - mean).powi(2)).sum::<f64>() / days).sqrt();
+        let monotony = (sd > 0.0).then(|| mean / sd);
+        rows.push(Monotony {
+            week_start: week.to_string(),
+            days: loads.len() as u32,
+            training_load: total,
+            daily_load_mean: mean,
+            daily_load_sd: sd,
+            monotony,
+            strain: monotony.map(|monotony| total * monotony),
+        });
+    }
+    rows
+}
+
+const MONOTONY: [Column<Monotony>; 6] = [
+    Column::left("WEEK", |m| Some(m.week_start.clone())),
+    Column::right("DAYS", |m| Some(m.days.to_string())),
+    Column::right("LOAD", |m| Some(format!("{:.0}", m.training_load))),
+    Column::right("DAILY SD", |m| Some(format!("{:.0}", m.daily_load_sd))),
+    Column::right("MONOTONY", |m| m.monotony.map(|v| format!("{v:.2}"))),
+    Column::right("STRAIN", |m| m.strain.map(|v| format!("{v:.0}"))),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,6 +497,25 @@ mod tests {
         assert!((rows[1].fitness - 100.0 * fit * (-1.0 / 42.0_f64).exp()).abs() < 1e-9);
         assert!((rows[1].fatigue - 100.0 * tired * (-1.0 / 7.0_f64).exp()).abs() < 1e-9);
         assert!((rows[1].form - (rows[1].fitness - rows[1].fatigue)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn monotony_counts_rest_days_and_stops_at_the_range() {
+        let monday = date(2026, 3, 2);
+        let rows = monotony(
+            &[on(monday, 100.0), on(date(2026, 3, 4), 80.0)],
+            (monday, date(2026, 3, 10)),
+        );
+        let week = &rows[0];
+        assert_eq!(week.days, 7);
+        assert!((week.daily_load_mean - 180.0 / 7.0).abs() < 1e-9);
+        assert!((week.daily_load_sd - 41.007714555449496).abs() < 1e-9);
+        assert!((week.monotony.unwrap() - 0.6270597128624559).abs() < 1e-9);
+        assert!((week.strain.unwrap() - 112.87074831524205).abs() < 1e-9);
+        // The next week ends with the range, on Tuesday, and has no load.
+        assert_eq!(rows[1].days, 2);
+        assert_eq!(rows[1].monotony, None);
+        assert_eq!(rows[1].strain, None);
     }
 
     #[test]

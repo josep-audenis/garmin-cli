@@ -5,6 +5,7 @@ Names and units of JSON and CSV fields do not change within a major version. Bef
 ## Unreleased
 
 - `garmin training fitness`: fitness, fatigue and form per day from Garmin's training load, after the impulse-response model of Banister et al. Defined, with its sources and limits, in `docs/metrics.md`.
+- `garmin training monotony`: per week, the load, its daily mean and spread, monotony and strain, after Foster (1998). Defined in `docs/metrics.md`.
 
 ## 0.3.0
 
