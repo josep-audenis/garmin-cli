@@ -321,4 +321,43 @@ fn monotony_takes_whole_weeks_from_monday() {
         requested(&garmin),
         ("2026-03-02".into(), "2026-03-15".into())
     );
+    assert_eq!(garmin.count(), 2);
+
+    // In JSON, empty is null.
+    let garmin = self::garmin("training-monotony-json", ACTIVITIES);
+    let args = [
+        "monotony",
+        "--json",
+        "--from",
+        "2026-03-09",
+        "--to",
+        "2026-03-10",
+    ];
+    let rows: serde_json::Value = serde_json::from_str(&training(&garmin, &args)).unwrap();
+    assert_eq!(rows[0]["days"], 2);
+    assert!(rows[0]["monotony"].is_null() && rows[0]["strain"].is_null());
+}
+
+#[test]
+fn monotony_never_counts_days_after_today() {
+    let today = jiff::ZonedDateTime::now().date();
+    if jiff::ZonedDateTime::now().time() >= jiff::civil::time(23, 59, 0, 0) {
+        return;
+    }
+    let later = today.saturating_add(jiff::ToSpan::days(13)).to_string();
+    let garmin = garmin("training-monotony-future", "[]");
+    let args = [
+        "monotony",
+        "--json",
+        "--from",
+        &today.to_string(),
+        "--to",
+        &later,
+    ];
+    let rows: serde_json::Value = serde_json::from_str(&training(&garmin, &args)).unwrap();
+    let rows = rows.as_array().unwrap();
+    // Only this week, and only its days up to today.
+    assert_eq!(rows.len(), 1);
+    let days = today.weekday().to_monday_one_offset();
+    assert_eq!(rows[0]["days"], days);
 }

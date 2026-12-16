@@ -93,16 +93,16 @@ Example: a load of 100 on 2 March and 80 on 4 March 2026, and nothing in the 126
 
 ## Monotony and strain: `training monotony`
 
-One line per week, from Monday. The range is extended back to the Monday of its first week.
+One line per week, from Monday. The range is extended back to the Monday of its first week, and ends today at the latest.
 
 | Field | Definition |
 | --- | --- |
 | `week_start` | The Monday of the week |
-| `days` | The days counted: 7, or fewer in the week the range ends in |
+| `days` | The days counted: 7, or fewer in the week the range ends in, such as the current week |
 | `training_load` | Sum of Garmin's `activityTrainingLoad` over those days |
 | `daily_load_mean` | `training_load` divided by `days`. A day without activities counts as 0 |
 | `daily_load_sd` | Population standard deviation of the daily loads: the square root of the mean squared difference from `daily_load_mean` |
-| `monotony` | `daily_load_mean` divided by `daily_load_sd`. Empty when that is 0, as on a week of rest |
+| `monotony` | `daily_load_mean` divided by `daily_load_sd`. Empty for a week of fewer than 7 days, and when every day had the same load, as on a week of rest |
 | `strain` | `training_load` times `monotony`. Empty when `monotony` is |
 
 High monotony means the days were alike; low monotony means hard days alternated with easy ones.
@@ -113,9 +113,9 @@ Limits:
 
 - Foster's load was the session rating of perceived exertion times its duration. This tool uses Garmin's training load, which Garmin does not document.
 - Counting rest days as 0 and using the population standard deviation are this tool's choices. It is not verified which Foster used, and other tools differ, which changes the numbers.
-- Monotony ignores what the training was, and over a week of a few sessions it is driven by how they are spread ([Afonso et al., 2021](https://doi.org/10.3389/fspor.2021.661200)).
+- Monotony ignores what the training was, and it is dominated by session duration ([Afonso et al., 2021](https://doi.org/10.3389/fspor.2021.661200)).
 - Activities without a training load from Garmin count as rest.
-- The week the range ends in, and today, are not over: they count fewer days, or loads that can still grow.
+- A week of fewer than 7 days has no monotony or strain, because they would not compare with full weeks: one session in a 2-day week gives a monotony of 1.00, and 0.41 once the week is over. Today's load can still grow.
 - This tool shows no threshold and makes no prediction about illness or overtraining.
 
 Example: a load of 100 on Monday 2 March and 80 on Wednesday 4 March 2026, and nothing else that week, give a `training_load` of 180, a `daily_load_mean` of 180 / 7 = 25.71, a `daily_load_sd` of 41.01, a `monotony` of 0.63 and a `strain` of 112.87.
