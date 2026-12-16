@@ -1,4 +1,4 @@
-//! Bests picked from the activity list. Defined in docs/metrics.md.
+//! Bests and efficiency, from the activity list. Defined in docs/metrics.md.
 
 use clap::builder::NonEmptyStringValueParser;
 use serde::Serialize;
@@ -13,6 +13,7 @@ use crate::{
     dates,
     error::Error,
     output::{self, Column, clock},
+    units::Units,
 };
 
 #[derive(Debug, clap::Subcommand)]
@@ -23,6 +24,20 @@ pub enum Command {
         #[command(flatten)]
         dates: dates::Args,
         /// Only this sport, such as running, which includes trail_running, or cycling or swimming
+        #[arg(long, default_value = "running", value_parser = NonEmptyStringValueParser::new())]
+        sport: String,
+        /// Read what garmin sync stored, and send no request
+        #[arg(long)]
+        offline: bool,
+        #[command(flatten)]
+        output: output::Args,
+    },
+    /// Speed per heartbeat for each activity of one sport, oldest first, from Garmin's
+    /// grade-adjusted speed when it sends one. Without dates, the last 90 days
+    Efficiency {
+        #[command(flatten)]
+        dates: dates::Args,
+        /// Only this sport, such as running, which includes trail_running, or cycling
         #[arg(long, default_value = "running", value_parser = NonEmptyStringValueParser::new())]
         sport: String,
         /// Read what garmin sync stored, and send no request
@@ -60,6 +75,21 @@ pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
                 limit: None,
             })?;
             output::print(output, units, &bests(&activities), &COLUMNS)
+        }
+        Command::Efficiency {
+            dates,
+            sport,
+            offline,
+            output,
+        } => {
+            let range = dates.range_or_last(90)?;
+            let activities = context.source(*offline)?.activities(&ActivityFilter {
+                range: Some(range),
+                sport: Some(sport),
+                search: None,
+                limit: None,
+            })?;
+            output::print(output, units, &efficiency(&activities), &EFFICIENCY)
         }
         Command::Vo2max {
             dates,
@@ -131,21 +161,79 @@ fn bests(activities: &[Activity]) -> Vec<Best> {
                 distance,
                 distance_m,
                 duration_s: seconds,
-                date: activity
-                    .start_time_local
-                    .as_deref()
-                    .and_then(|t| t.get(..10))
-                    .map(str::to_owned),
-                sport: activity
-                    .activity_type
-                    .as_ref()
-                    .and_then(|t| t.type_key.clone()),
+                date: local_day(activity),
+                sport: sport(activity),
                 activity_id: activity.activity_id,
                 activity_name: activity.activity_name.clone(),
             })
         })
         .collect()
 }
+
+/// The local day the activity started.
+fn local_day(activity: &Activity) -> Option<String> {
+    let start = activity.start_time_local.as_deref()?;
+    start.get(..10).map(str::to_owned)
+}
+
+fn sport(activity: &Activity) -> Option<String> {
+    activity.activity_type.as_ref()?.type_key.clone()
+}
+
+#[derive(Serialize)]
+struct Efficiency {
+    date: Option<String>,
+    sport: Option<String>,
+    activity_id: Option<i64>,
+    activity_name: Option<String>,
+    duration_s: Option<f64>,
+    average_hr_bpm: f64,
+    average_speed_m_s: Option<f64>,
+    grade_adjusted_speed_m_s: Option<f64>,
+    /// The grade-adjusted speed, or the average speed without one, per heartbeat.
+    efficiency_m_per_beat: f64,
+}
+
+/// Oldest first. Activities without a heart rate or a speed are left out.
+fn efficiency(activities: &[Activity]) -> Vec<Efficiency> {
+    let positive = |value: Option<f64>| value.filter(|v| *v > 0.0);
+    activities
+        .iter()
+        .rev()
+        .filter_map(|activity| {
+            let heart_rate = positive(activity.average_hr)?;
+            let average = positive(activity.average_speed);
+            let adjusted = positive(activity.avg_grade_adjusted_speed);
+            let speed = adjusted.or(average)?;
+            Some(Efficiency {
+                date: local_day(activity),
+                sport: sport(activity),
+                activity_id: activity.activity_id,
+                activity_name: activity.activity_name.clone(),
+                duration_s: activity.duration,
+                average_hr_bpm: heart_rate,
+                average_speed_m_s: average,
+                grade_adjusted_speed_m_s: adjusted,
+                // Metres per second over beats per minute, so 60 seconds a minute.
+                efficiency_m_per_beat: speed * 60.0 / heart_rate,
+            })
+        })
+        .collect()
+}
+
+const EFFICIENCY: [Column<Efficiency>; 9] = [
+    Column::left("DATE", |e| e.date.clone()),
+    Column::left("SPORT", |e| e.sport.clone()),
+    Column::right("TIME", |e| e.duration_s.map(clock)),
+    Column::right("HR", |e| Some(format!("{:.0}", e.average_hr_bpm))),
+    Column::measure("SPEED", |e| e.average_speed_m_s, Units::speed),
+    Column::measure("ADJUSTED", |e| e.grade_adjusted_speed_m_s, Units::speed),
+    Column::right("M/BEAT", |e| {
+        Some(format!("{:.2}", e.efficiency_m_per_beat))
+    }),
+    Column::left("ID", |e| e.activity_id.map(|id| id.to_string())),
+    Column::left("NAME", |e| e.activity_name.clone()),
+];
 
 const COLUMNS: [Column<Best>; 6] = [
     Column::left("DISTANCE", |b| Some(b.distance.to_owned())),

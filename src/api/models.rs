@@ -21,6 +21,8 @@ pub struct Activity {
     pub elevation_gain: Option<f64>,
     /// Meters per second.
     pub average_speed: Option<f64>,
+    /// Meters per second, adjusted for the gradient. Garmin sends it for outdoor runs.
+    pub avg_grade_adjusted_speed: Option<f64>,
     #[serde(rename = "averageHR")]
     pub average_hr: Option<f64>,
     #[serde(rename = "maxHR")]
