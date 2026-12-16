@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use jiff::{ToSpan, civil::Date};
+use jiff::{ToSpan, ZonedDateTime, civil::Date};
 use serde::Serialize;
 
 use crate::{
@@ -116,6 +116,8 @@ pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
         }
         Command::Monotony(args) => {
             let (from, to) = args.dates.range_or_last(84)?;
+            // Days after today would count as rest and change the week's numbers.
+            let to = to.min(ZonedDateTime::now().date());
             let range = (Period::Week.start(from), to);
             let rows = monotony(&activities(&context.source(args.offline)?, range)?, range);
             output::print(&args.output, units, &rows, &MONOTONY)
@@ -421,7 +423,8 @@ struct Monotony {
     daily_load_mean: f64,
     /// Population standard deviation of the daily loads.
     daily_load_sd: f64,
-    /// `None` when every day had the same load, as the ratio is then undefined.
+    /// `None` for a week of fewer than 7 days, whose numbers are on another scale, and when every
+    /// day had the same load, as the ratio is then undefined.
     monotony: Option<f64>,
     strain: Option<f64>,
 }
@@ -441,7 +444,8 @@ fn monotony(activities: &[Activity], (from, to): (Date, Date)) -> Vec<Monotony> 
         let total: f64 = loads.iter().sum();
         let mean = total / days;
         let sd = (loads.iter().map(|load| (load - mean).powi(2)).sum::<f64>() / days).sqrt();
-        let monotony = (sd > 0.0).then(|| mean / sd);
+        // Relative, because equal fractional loads leave a standard deviation of about 1e-14.
+        let monotony = (loads.len() == 7 && sd > mean * 1e-9).then(|| mean / sd);
         rows.push(Monotony {
             week_start: week.to_string(),
             days: loads.len() as u32,
@@ -455,10 +459,11 @@ fn monotony(activities: &[Activity], (from, to): (Date, Date)) -> Vec<Monotony> 
     rows
 }
 
-const MONOTONY: [Column<Monotony>; 6] = [
+const MONOTONY: [Column<Monotony>; 7] = [
     Column::left("WEEK", |m| Some(m.week_start.clone())),
     Column::right("DAYS", |m| Some(m.days.to_string())),
     Column::right("LOAD", |m| Some(format!("{:.0}", m.training_load))),
+    Column::right("DAILY MEAN", |m| Some(format!("{:.0}", m.daily_load_mean))),
     Column::right("DAILY SD", |m| Some(format!("{:.0}", m.daily_load_sd))),
     Column::right("MONOTONY", |m| m.monotony.map(|v| format!("{v:.2}"))),
     Column::right("STRAIN", |m| m.strain.map(|v| format!("{v:.0}"))),
@@ -516,6 +521,25 @@ mod tests {
         assert_eq!(rows[1].days, 2);
         assert_eq!(rows[1].monotony, None);
         assert_eq!(rows[1].strain, None);
+    }
+
+    #[test]
+    fn monotony_is_empty_for_a_part_week_or_equal_days() {
+        let monday = date(2026, 3, 2);
+        // A load on Monday, seen on Tuesday: on a full week it would be a number.
+        let part = monotony(&[on(monday, 50.0)], (monday, date(2026, 3, 3)));
+        assert_eq!(
+            (part[0].days, part[0].monotony, part[0].strain),
+            (2, None, None)
+        );
+        // The same fractional load every day leaves a standard deviation of about 1e-14.
+        let same: Vec<Activity> = monday
+            .series(1.day())
+            .take(7)
+            .map(|day| on(day, 87.3))
+            .collect();
+        let week = monotony(&same, (monday, date(2026, 3, 8)));
+        assert_eq!((week[0].days, week[0].monotony), (7, None));
     }
 
     #[test]
