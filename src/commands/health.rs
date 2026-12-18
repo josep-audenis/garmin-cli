@@ -27,9 +27,8 @@ pub enum Command {
     Hrv(Args),
     /// Resting heart rate per day
     RestingHr(Args),
-    /// Overnight HRV and resting heart rate per day, each with its 7-day average and the normal
-    /// range of the 60 days before. Without dates, the last 28 days. Also reads the 66 days before
-    /// them
+    /// Overnight HRV and resting heart rate per day, each with its 7-day average and a band from
+    /// the 60 days before. Without dates, the last 28 days. Also reads the 66 days before them
     Trends(Args),
     /// Stress level and duration per day
     Stress(Args),
@@ -124,6 +123,9 @@ pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
             let (from, to) = args.dates.range_or_last(28)?;
             // Days after today have no data, and would only print empty rows.
             let to = to.min(ZonedDateTime::now().date());
+            if from > to {
+                return output::print(&args.output, units, &[], &TRENDS);
+            }
             let start = from.saturating_sub((BASELINE_DAYS + WEEK_DAYS - 1).days());
             let source = context.source(args.offline)?;
             let resting_hr = by_day(source.daily_summaries((start, to))?.into_iter().map(|day| {
@@ -623,9 +625,9 @@ fn hour(time: &Option<String>) -> Option<String> {
 const WEEK_DAYS: i64 = 7;
 /// The fewest values an average needs.
 const WEEK_VALUES: usize = 3;
-/// Days before a day whose averages give its normal range.
+/// Days before a day whose averages give its band.
 const BASELINE_DAYS: i64 = 60;
-/// The fewest averages a normal range needs.
+/// The fewest averages a band needs.
 const BASELINE_VALUES: usize = 30;
 
 #[derive(Serialize)]
@@ -633,15 +635,15 @@ struct Trend {
     date: String,
     hrv_ms: Option<f64>,
     hrv_7d_avg_ms: Option<f64>,
-    hrv_normal_low_ms: Option<f64>,
-    hrv_normal_high_ms: Option<f64>,
+    hrv_band_low_ms: Option<f64>,
+    hrv_band_high_ms: Option<f64>,
     resting_hr_bpm: Option<f64>,
     resting_hr_7d_avg_bpm: Option<f64>,
-    resting_hr_normal_low_bpm: Option<f64>,
-    resting_hr_normal_high_bpm: Option<f64>,
+    resting_hr_band_low_bpm: Option<f64>,
+    resting_hr_band_high_bpm: Option<f64>,
 }
 
-/// The positive values by day. A day Garmin sends twice keeps the last.
+/// The positive values by day. A day Garmin sends twice keeps its last positive value.
 fn by_day(days: impl Iterator<Item = (Option<String>, Option<Number>)>) -> BTreeMap<Date, f64> {
     days.filter_map(|(date, value)| {
         let value = value?.as_f64().filter(|v| *v > 0.0)?;
@@ -659,18 +661,18 @@ fn trends(
     from.series(1.day())
         .take_while(|day| *day <= to)
         .map(|day| {
-            let (hrv_low, hrv_high) = normal(hrv, day).unzip();
-            let (resting_low, resting_high) = normal(resting_hr, day).unzip();
+            let (hrv_low, hrv_high) = band(hrv, day).unzip();
+            let (resting_low, resting_high) = band(resting_hr, day).unzip();
             Trend {
                 date: day.to_string(),
                 hrv_ms: hrv.get(&day).copied(),
                 hrv_7d_avg_ms: average(hrv, day),
-                hrv_normal_low_ms: hrv_low,
-                hrv_normal_high_ms: hrv_high,
+                hrv_band_low_ms: hrv_low,
+                hrv_band_high_ms: hrv_high,
                 resting_hr_bpm: resting_hr.get(&day).copied(),
                 resting_hr_7d_avg_bpm: average(resting_hr, day),
-                resting_hr_normal_low_bpm: resting_low,
-                resting_hr_normal_high_bpm: resting_high,
+                resting_hr_band_low_bpm: resting_low,
+                resting_hr_band_high_bpm: resting_high,
             }
         })
         .collect()
@@ -685,7 +687,7 @@ fn average(values: &BTreeMap<Date, f64>, day: Date) -> Option<f64> {
 
 /// The mean of the 7-day averages of the 60 days before `day`, plus and minus half their
 /// population standard deviation, if there are at least 30 of them.
-fn normal(values: &BTreeMap<Date, f64>, day: Date) -> Option<(f64, f64)> {
+fn band(values: &BTreeMap<Date, f64>, day: Date) -> Option<(f64, f64)> {
     let averages: Vec<f64> = day
         .saturating_sub(BASELINE_DAYS.days())
         .series(1.day())
@@ -710,14 +712,14 @@ const TRENDS: [Column<Trend>; 7] = [
     Column::right("HRV", |t| t.hrv_ms.map(|v| format!("{v:.0}"))),
     Column::right("HRV 7D", |t| t.hrv_7d_avg_ms.map(|v| format!("{v:.1}"))),
     Column::right("HRV NORMAL", |t| {
-        range_text(t.hrv_normal_low_ms, t.hrv_normal_high_ms)
+        range_text(t.hrv_band_low_ms, t.hrv_band_high_ms)
     }),
     Column::right("RHR", |t| t.resting_hr_bpm.map(|v| format!("{v:.0}"))),
     Column::right("RHR 7D", |t| {
         t.resting_hr_7d_avg_bpm.map(|v| format!("{v:.1}"))
     }),
     Column::right("RHR NORMAL", |t| {
-        range_text(t.resting_hr_normal_low_bpm, t.resting_hr_normal_high_bpm)
+        range_text(t.resting_hr_band_low_bpm, t.resting_hr_band_high_bpm)
     }),
 ];
 
@@ -742,8 +744,10 @@ mod tests {
             (Some("2026-01-03".to_owned()), None),
             (None, Some(Number::from(51))),
             (Some("bad".to_owned()), Some(Number::from(52))),
+            (Some("2026-01-04".to_owned()), Some(Number::from(53))),
+            (Some("2026-01-04".to_owned()), Some(Number::from(54))),
         ];
-        let expected = BTreeMap::from([(date(2026, 1, 1), 50.0)]);
+        let expected = BTreeMap::from([(date(2026, 1, 1), 50.0), (date(2026, 1, 4), 54.0)]);
         assert_eq!(by_day(days.into_iter()), expected);
     }
 
@@ -760,16 +764,33 @@ mod tests {
     }
 
     #[test]
-    fn the_normal_range_is_half_a_deviation_around_60_days_of_averages() {
+    fn the_band_is_half_a_deviation_around_60_days_of_averages() {
         // Day 70: the averages of days 10 to 69 are 7 to 66, each three less than its day.
         let values = counting(0, 70);
-        let (low, high) = normal(&values, date(2026, 3, 12)).unwrap();
+        let (low, high) = band(&values, date(2026, 3, 12)).unwrap();
         let sd = (3599.0_f64 / 12.0).sqrt();
         assert!((low - (36.5 - sd / 2.0)).abs() < 1e-9, "{low}");
         assert!((high - (36.5 + sd / 2.0)).abs() < 1e-9, "{high}");
         // With 29 averages before it, a day has no range.
         let values = counting(0, 34);
-        assert_eq!(normal(&values, date(2026, 2, 1)), None);
-        assert!(normal(&values, date(2026, 2, 2)).is_some());
+        assert_eq!(band(&values, date(2026, 2, 1)), None);
+        assert!(band(&values, date(2026, 2, 2)).is_some());
+    }
+
+    #[test]
+    fn the_example_in_the_docs_has_a_narrow_band() {
+        // 58 and 62 in turn give 7-day averages of 59.71 and 60.29 in turn.
+        let start = date(2026, 1, 1);
+        let values: BTreeMap<Date, f64> = (0..80_i64)
+            .map(|i| {
+                (
+                    start.saturating_add(i.days()),
+                    if i % 2 == 0 { 58.0 } else { 62.0 },
+                )
+            })
+            .collect();
+        let (low, high) = band(&values, date(2026, 3, 21)).unwrap();
+        assert!((low - (60.0 - 1.0 / 7.0)).abs() < 1e-9, "{low}");
+        assert!((high - (60.0 + 1.0 / 7.0)).abs() < 1e-9, "{high}");
     }
 }

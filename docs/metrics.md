@@ -172,35 +172,37 @@ Example: a grade-adjusted speed of 3.0 m/s at an average of 144 beats per minute
 
 ## Recovery trends: `health trends`
 
-One line per day of the range, which ends today at the latest. The 66 days before the range are read too, for the averages and normal ranges of its first days.
+One line per day of the range, which ends today at the latest. The 66 days before the range are read too, for the averages and bands of its first days.
 
 | Field | Definition |
 | --- | --- |
 | `date` | The day |
 | `hrv_ms` | Garmin's `lastNightAvg` for that day: its average overnight HRV, in milliseconds |
 | `hrv_7d_avg_ms` | The mean of `hrv_ms` over that day and the 6 before it. Empty with fewer than 3 values in those 7 days |
-| `hrv_normal_low_ms`, `hrv_normal_high_ms` | The mean of `hrv_7d_avg_ms` over the 60 days before that day, minus and plus half the population standard deviation of those averages. Empty with fewer than 30 averages |
+| `hrv_band_low_ms`, `hrv_band_high_ms` | The mean of `hrv_7d_avg_ms` over the 60 days before that day, minus and plus half the population standard deviation of those averages. Empty with fewer than 30 averages |
 | `resting_hr_bpm` | Garmin's resting heart rate for that day, from its daily summary |
-| `resting_hr_7d_avg_bpm`, `resting_hr_normal_low_bpm`, `resting_hr_normal_high_bpm` | As for HRV, from `resting_hr_bpm` |
+| `resting_hr_7d_avg_bpm`, `resting_hr_band_low_bpm`, `resting_hr_band_high_bpm` | As for HRV, from `resting_hr_bpm` |
 
-A value of 0 counts as missing. A 7-day average outside its normal range means that the last week differs from the two months before it by more than this band. This tool claims nothing more.
+A value of 0 counts as missing. A 7-day average outside its band means that the last week differs from the two months before it by more than half a standard deviation of their weekly averages. This tool claims nothing more.
 
 Sources:
 
-- [Plews et al. (2013)](https://doi.org/10.1123/ijspp.8.6.688) found that resting heart rate and HRV averaged over a week tracked runners' changes in performance far better than values from a single day.
-- [Plews et al. (2014)](https://doi.org/10.1123/ijspp.2013-0455) concluded that at least 3 valid days a week are needed. That is why an average needs 3 values.
-- [Buchheit (2014)](https://doi.org/10.3389/fphys.2014.00073) recommends reading changes in HRV and resting heart rate against their measurement error and the smallest important change, which it puts at about 3% for HRV and 2% for resting heart rate.
+- [Plews et al. (2013)](https://doi.org/10.1123/ijspp.8.6.688) found that, in 10 runners who responded to training, resting heart rate and HRV averaged over a week correlated more strongly with changes in performance than values from a single day.
+- [Plews et al. (2014)](https://doi.org/10.1123/ijspp.2013-0455) concluded that HRV needs at least 3 valid days a week. That is why an average needs 3 values. Applying the same minimum to resting heart rate is this tool's choice.
+- [Buchheit (2014)](https://doi.org/10.3389/fphys.2014.00073) recommends reading changes in HRV and resting heart rate against their measurement error and the smallest worthwhile change. It puts that change at about 3% for HRV and 2% for resting heart rate, for positive adaptation and from group data, and describes using half the coefficient of variation of daily values as another such change.
 - [Nuuttila et al. (2022)](https://doi.org/10.1123/ijspp.2022-0145) found overnight heart rate and HRV highly reliable from night to night in recreational runners.
 
 Limits:
 
-- The normal range, as the mean of 60 days of 7-day averages plus and minus half their standard deviation, is this tool's choice. The sources above do not define it, and it is not Garmin's HRV baseline, which `health hrv` shows and Garmin does not document.
+- The band is this tool's choice. It resembles Buchheit's half the coefficient of variation, but it uses the spread of 7-day averages, not of daily values. It is not Garmin's HRV baseline, which `health hrv` shows and Garmin does not document.
+- The band is narrow on purpose. Weekly averages vary less than days, and half a standard deviation covers well under half of them, so even in a steady period most days fall outside it. Being outside is not unusual by itself. Resting heart rate comes in whole beats, so a steady history can give a band almost without width.
+- The band of a day includes the averages of the 6 days before it, which share days with its own average. A change that started a few days ago shifts its own band a little.
 - Those studies used the natural log of rMSSD, mostly measured in the morning. Garmin does not document how it computes `lastNightAvg`, and this tool uses it as sent, without a log.
-- A band from standard deviations is not the 3% and 2% smallest worthwhile changes of Buchheit (2014), and neither is a threshold for anything. This tool does not say whether you are recovered, ill or overtrained.
+- None of these numbers is a threshold for anything. This tool does not say whether you are recovered, ill or overtrained.
 - Alcohol, illness, travel, heat, a late meal and a missing or loose watch all change overnight values. A night without data lowers how many days an average has.
-- The first days of a history have no average or range until enough days are recorded.
+- The first days of a history have no average or band until enough days are recorded.
 
-Example: an HRV of 60 ms every day from 5 January to 11 March 2026, and 67 ms on 12 March, give on 12 March an `hrv_7d_avg_ms` of (6 × 60 + 67) / 7 = 61.0, and a normal range of 60.0 to 60.0, since every earlier average was 60.
+Example: an HRV of 58 and 62 ms on alternate days gives 7-day averages of 59.71 and 60.29 in turn. Over 60 days their mean is 60.0 and their standard deviation 0.29, so the band is 59.86 to 60.14 ms, and every 7-day average falls outside it.
 
 ## Garmin's numbers
 

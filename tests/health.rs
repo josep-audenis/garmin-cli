@@ -438,8 +438,8 @@ fn trends_read_66_days_before_the_range() {
     let day = ["--from", "2026-03-12", "--to", "2026-03-12"];
     assert_eq!(
         health(&garmin, &[&["trends", "--csv"][..], &day].concat()),
-        "date,hrv_ms,hrv_7d_avg_ms,hrv_normal_low_ms,hrv_normal_high_ms,resting_hr_bpm,\
-         resting_hr_7d_avg_bpm,resting_hr_normal_low_bpm,resting_hr_normal_high_bpm\n\
+        "date,hrv_ms,hrv_7d_avg_ms,hrv_band_low_ms,hrv_band_high_ms,resting_hr_bpm,\
+         resting_hr_7d_avg_bpm,resting_hr_band_low_bpm,resting_hr_band_high_bpm\n\
          2026-03-12,67.0,61.0,60.0,60.0,50.0,50.0,50.0,50.0\n"
     );
     assert_eq!(
@@ -480,4 +480,11 @@ fn trends_end_today() {
         request.ends_with(&format!("/{today} HTTP/1.1")),
         "{request}"
     );
+
+    // A range that starts after today sends nothing.
+    let garmin = self::garmin("health-trends-future", &[]);
+    let tomorrow = today.saturating_add(jiff::ToSpan::days(1)).to_string();
+    let args = ["trends", "--json", "--from", &tomorrow, "--to", &later];
+    assert_eq!(health(&garmin, &args), "[]\n");
+    assert_eq!(garmin.count(), 0);
 }
