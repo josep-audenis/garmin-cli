@@ -111,6 +111,7 @@ garmin health respiration | spo2 | hydration
 garmin health weight --last 1y              # kilograms or pounds
 garmin health fitness-age
 garmin health heart-rate --date 2026-03-01   # every few minutes
+garmin health trends                        # HRV and resting HR against your last two months
 garmin profile zones
 
 garmin training summary                     # per sport, the last 28 days
@@ -182,7 +183,7 @@ Garmin's Personal API does not include training readiness, training status, race
 
 The China region can be selected with `garmin config set region china`, but nobody has tested it yet. If you have an account there, please [say how it goes](https://github.com/josep-audenis/garmin-cli/issues).
 
-The numbers come from Garmin, except the totals and averages of `garmin training` and the bests and efficiency of `garmin performance`, which this tool picks or computes. [docs/metrics.md](docs/metrics.md) defines each of them. None of them are medical advice.
+The numbers come from Garmin, except the totals and averages of `garmin training`, the bests and efficiency of `garmin performance`, and `garmin health trends`, which this tool picks or computes. [docs/metrics.md](docs/metrics.md) defines each of them. None of them are medical advice.
 
 ## Development
 

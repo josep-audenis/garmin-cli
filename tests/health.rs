@@ -404,3 +404,80 @@ fn heart_rate_samples_are_in_local_time() {
 const BEHIND: &str = r#"{"startTimestampGMT": "2026-02-02T03:30:00.0",
   "startTimestampLocal": "2026-02-02T00:00:00.0",
   "heartRateValues": [[1769986800000, 52], [1e300, 53], [-9223372036854775808, 54]]}"#;
+
+/// From 5 January to 12 March 2026: HRV of 60 and resting heart rate of 50 every day, but an HRV
+/// of 67 on the last.
+fn steady() -> (String, String) {
+    let first: jiff::civil::Date = "2026-01-05".parse().unwrap();
+    let days: Vec<_> = first.series(jiff::ToSpan::days(1)).take(67).collect();
+    let summaries: Vec<String> = days
+        .iter()
+        .map(|d| format!(r#"{{"calendarDate": "{d}", "heartRate": {{"restingValue": 50}}}}"#))
+        .collect();
+    let nights: Vec<String> = days
+        .iter()
+        .map(|d| {
+            let hrv = if d.to_string() == "2026-03-12" {
+                67
+            } else {
+                60
+            };
+            format!(r#"{{"calendarDate": "{d}", "lastNightAvg": {hrv}}}"#)
+        })
+        .collect();
+    (
+        format!(r#"{{"data": [{}]}}"#, summaries.join(",")),
+        format!(r#"{{"hrvSummaries": [{}]}}"#, nights.join(",")),
+    )
+}
+
+#[test]
+fn trends_read_66_days_before_the_range() {
+    let (summaries, nights) = steady();
+    let garmin = garmin("health-trends", &[&summaries, &nights]);
+    let day = ["--from", "2026-03-12", "--to", "2026-03-12"];
+    assert_eq!(
+        health(&garmin, &[&["trends", "--csv"][..], &day].concat()),
+        "date,hrv_ms,hrv_7d_avg_ms,hrv_normal_low_ms,hrv_normal_high_ms,resting_hr_bpm,\
+         resting_hr_7d_avg_bpm,resting_hr_normal_low_bpm,resting_hr_normal_high_bpm\n\
+         2026-03-12,67.0,61.0,60.0,60.0,50.0,50.0,50.0,50.0\n"
+    );
+    assert_eq!(
+        garmin.request_lines()[1..],
+        [
+            "GET /usersummary-service/v2/dailysummaries?startDate=2026-01-05&endDate=2026-03-12 HTTP/1.1",
+            "GET /hrv-service/hrv/daily/2026-01-05/2026-03-12 HTTP/1.1",
+        ]
+    );
+
+    let garmin = self::garmin("health-trends-plain", &[&summaries, &nights]);
+    assert_eq!(
+        health(&garmin, &[&["trends"][..], &day].concat()),
+        "2026-03-12\t67\t61.0\t60.0-60.0\t50\t50.0\t50.0-50.0\n"
+    );
+}
+
+#[test]
+fn trends_end_today() {
+    let today = jiff::ZonedDateTime::now().date();
+    if jiff::ZonedDateTime::now().time() >= jiff::civil::time(23, 59, 0, 0) {
+        return;
+    }
+    let later = today.saturating_add(jiff::ToSpan::days(13)).to_string();
+    let garmin = garmin("health-trends-today", &["{}", "{}"]);
+    let args = [
+        "trends",
+        "--json",
+        "--from",
+        &today.to_string(),
+        "--to",
+        &later,
+    ];
+    let rows: serde_json::Value = serde_json::from_str(&health(&garmin, &args)).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    let request = &garmin.request_lines()[2];
+    assert!(
+        request.ends_with(&format!("/{today} HTTP/1.1")),
+        "{request}"
+    );
+}

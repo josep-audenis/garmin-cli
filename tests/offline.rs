@@ -422,6 +422,12 @@ fn health_and_vo2max_read_the_store() {
             "{command}"
         );
     }
+
+    // Trends print every day of the range, with the stored HRV on its day.
+    let rows = offline_json(&garmin, &["health", "trends"]);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows[1]["date"], day.as_str());
+    assert_eq!(rows[1]["hrv_ms"].as_f64(), Some(61.0));
 }
 
 #[test]
