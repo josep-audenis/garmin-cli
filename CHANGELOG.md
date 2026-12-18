@@ -7,7 +7,7 @@ Names and units of JSON and CSV fields do not change within a major version. Bef
 - `garmin training fitness`: fitness, fatigue and form per day from Garmin's training load, after the impulse-response model of Banister et al. Defined, with its sources and limits, in `docs/metrics.md`.
 - `garmin training monotony`: per week, the load, its daily mean and spread, monotony and strain, after Foster (1998). Defined in `docs/metrics.md`.
 - `garmin performance efficiency`: meters per heartbeat for each activity of one sport, from Garmin's grade-adjusted speed when it sends one, after Joe Friel's efficiency factor. Defined in `docs/metrics.md`.
-- `garmin health trends`: overnight HRV and resting heart rate per day, each with its 7-day average and a normal range from the 60 days before, after Plews et al. Defined in `docs/metrics.md`.
+- `garmin health trends`: overnight HRV and resting heart rate per day, each with its 7-day average and a band from the 60 days before, after Plews et al. Defined in `docs/metrics.md`.
 
 ## 0.3.0
 
