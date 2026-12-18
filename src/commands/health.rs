@@ -1,5 +1,7 @@
+use std::collections::BTreeMap;
+
 use jiff::{
-    Timestamp, ZonedDateTime,
+    Timestamp, ToSpan, ZonedDateTime,
     civil::{Date, DateTime},
 };
 use serde::Serialize;
@@ -25,6 +27,10 @@ pub enum Command {
     Hrv(Args),
     /// Resting heart rate per day
     RestingHr(Args),
+    /// Overnight HRV and resting heart rate per day, each with its 7-day average and the normal
+    /// range of the 60 days before. Without dates, the last 28 days. Also reads the 66 days before
+    /// them
+    Trends(Args),
     /// Stress level and duration per day
     Stress(Args),
     /// Body Battery per day
@@ -113,6 +119,25 @@ pub fn run(context: &Context, command: &Command) -> Result<(), Error> {
             nights.sort_by(|a, b| a.calendar_date.cmp(&b.calendar_date));
             let nights: Vec<_> = nights.into_iter().map(Sleep::from).collect();
             output::print(&args.output, units, &nights, &SLEEP)
+        }
+        Command::Trends(args) => {
+            let (from, to) = args.dates.range_or_last(28)?;
+            // Days after today have no data, and would only print empty rows.
+            let to = to.min(ZonedDateTime::now().date());
+            let start = from.saturating_sub((BASELINE_DAYS + WEEK_DAYS - 1).days());
+            let source = context.source(args.offline)?;
+            let resting_hr = by_day(source.daily_summaries((start, to))?.into_iter().map(|day| {
+                let resting = day.heart_rate.and_then(|hr| hr.resting_value);
+                (day.calendar_date, resting)
+            }));
+            let hrv = by_day(
+                source
+                    .hrv((start, to))?
+                    .into_iter()
+                    .map(|night| (night.calendar_date, night.last_night_avg)),
+            );
+            let rows = trends(&hrv, &resting_hr, (from, to));
+            output::print(&args.output, units, &rows, &TRENDS)
         }
         Command::Hrv(args) => {
             let range = args.dates.range_or_last(7)?;
@@ -592,4 +617,159 @@ fn text(number: &Option<Number>) -> Option<String> {
 /// 23:10 from 2026-12-12T23:10:00+01:00.
 fn hour(time: &Option<String>) -> Option<String> {
     Some(time.as_ref()?.get(11..16)?.to_owned())
+}
+
+/// Days in each average.
+const WEEK_DAYS: i64 = 7;
+/// The fewest values an average needs.
+const WEEK_VALUES: usize = 3;
+/// Days before a day whose averages give its normal range.
+const BASELINE_DAYS: i64 = 60;
+/// The fewest averages a normal range needs.
+const BASELINE_VALUES: usize = 30;
+
+#[derive(Serialize)]
+struct Trend {
+    date: String,
+    hrv_ms: Option<f64>,
+    hrv_7d_avg_ms: Option<f64>,
+    hrv_normal_low_ms: Option<f64>,
+    hrv_normal_high_ms: Option<f64>,
+    resting_hr_bpm: Option<f64>,
+    resting_hr_7d_avg_bpm: Option<f64>,
+    resting_hr_normal_low_bpm: Option<f64>,
+    resting_hr_normal_high_bpm: Option<f64>,
+}
+
+/// The positive values by day. A day Garmin sends twice keeps the last.
+fn by_day(days: impl Iterator<Item = (Option<String>, Option<Number>)>) -> BTreeMap<Date, f64> {
+    days.filter_map(|(date, value)| {
+        let value = value?.as_f64().filter(|v| *v > 0.0)?;
+        Some((date?.parse().ok()?, value))
+    })
+    .collect()
+}
+
+/// One row per day of the range.
+fn trends(
+    hrv: &BTreeMap<Date, f64>,
+    resting_hr: &BTreeMap<Date, f64>,
+    (from, to): (Date, Date),
+) -> Vec<Trend> {
+    from.series(1.day())
+        .take_while(|day| *day <= to)
+        .map(|day| {
+            let (hrv_low, hrv_high) = normal(hrv, day).unzip();
+            let (resting_low, resting_high) = normal(resting_hr, day).unzip();
+            Trend {
+                date: day.to_string(),
+                hrv_ms: hrv.get(&day).copied(),
+                hrv_7d_avg_ms: average(hrv, day),
+                hrv_normal_low_ms: hrv_low,
+                hrv_normal_high_ms: hrv_high,
+                resting_hr_bpm: resting_hr.get(&day).copied(),
+                resting_hr_7d_avg_bpm: average(resting_hr, day),
+                resting_hr_normal_low_bpm: resting_low,
+                resting_hr_normal_high_bpm: resting_high,
+            }
+        })
+        .collect()
+}
+
+/// The mean of the values in the 7 days to `day`, if there are at least 3.
+fn average(values: &BTreeMap<Date, f64>, day: Date) -> Option<f64> {
+    let first = day.saturating_sub((WEEK_DAYS - 1).days());
+    let week: Vec<f64> = values.range(first..=day).map(|(_, v)| *v).collect();
+    (week.len() >= WEEK_VALUES).then(|| week.iter().sum::<f64>() / week.len() as f64)
+}
+
+/// The mean of the 7-day averages of the 60 days before `day`, plus and minus half their
+/// population standard deviation, if there are at least 30 of them.
+fn normal(values: &BTreeMap<Date, f64>, day: Date) -> Option<(f64, f64)> {
+    let averages: Vec<f64> = day
+        .saturating_sub(BASELINE_DAYS.days())
+        .series(1.day())
+        .take_while(|d| *d < day)
+        .filter_map(|d| average(values, d))
+        .collect();
+    if averages.len() < BASELINE_VALUES {
+        return None;
+    }
+    let count = averages.len() as f64;
+    let mean = averages.iter().sum::<f64>() / count;
+    let sd = (averages.iter().map(|a| (a - mean).powi(2)).sum::<f64>() / count).sqrt();
+    Some((mean - sd / 2.0, mean + sd / 2.0))
+}
+
+fn range_text(low: Option<f64>, high: Option<f64>) -> Option<String> {
+    Some(format!("{:.1}-{:.1}", low?, high?))
+}
+
+const TRENDS: [Column<Trend>; 7] = [
+    Column::left("DATE", |t| Some(t.date.clone())),
+    Column::right("HRV", |t| t.hrv_ms.map(|v| format!("{v:.0}"))),
+    Column::right("HRV 7D", |t| t.hrv_7d_avg_ms.map(|v| format!("{v:.1}"))),
+    Column::right("HRV NORMAL", |t| {
+        range_text(t.hrv_normal_low_ms, t.hrv_normal_high_ms)
+    }),
+    Column::right("RHR", |t| t.resting_hr_bpm.map(|v| format!("{v:.0}"))),
+    Column::right("RHR 7D", |t| {
+        t.resting_hr_7d_avg_bpm.map(|v| format!("{v:.1}"))
+    }),
+    Column::right("RHR NORMAL", |t| {
+        range_text(t.resting_hr_normal_low_bpm, t.resting_hr_normal_high_bpm)
+    }),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::civil::date;
+
+    /// The value on each day is its number of days after 1 January.
+    fn counting(first: i64, last: i64) -> BTreeMap<Date, f64> {
+        let start = date(2026, 1, 1);
+        (first..=last)
+            .map(|i| (start.saturating_add(i.days()), i as f64))
+            .collect()
+    }
+
+    #[test]
+    fn only_positive_values_with_a_date_count() {
+        let days = [
+            (Some("2026-01-01".to_owned()), Some(Number::from(50))),
+            (Some("2026-01-02".to_owned()), Some(Number::from(0))),
+            (Some("2026-01-03".to_owned()), None),
+            (None, Some(Number::from(51))),
+            (Some("bad".to_owned()), Some(Number::from(52))),
+        ];
+        let expected = BTreeMap::from([(date(2026, 1, 1), 50.0)]);
+        assert_eq!(by_day(days.into_iter()), expected);
+    }
+
+    #[test]
+    fn an_average_needs_3_values_in_7_days() {
+        let values = counting(0, 1);
+        assert_eq!(average(&values, date(2026, 1, 2)), None);
+        let values = counting(0, 2);
+        assert_eq!(average(&values, date(2026, 1, 3)), Some(1.0));
+        // Day 0 is 7 days before 8 January, so only days 1 and 2 count.
+        assert_eq!(average(&values, date(2026, 1, 8)), None);
+        let values = counting(0, 9);
+        assert_eq!(average(&values, date(2026, 1, 10)), Some(6.0));
+    }
+
+    #[test]
+    fn the_normal_range_is_half_a_deviation_around_60_days_of_averages() {
+        // Day 70: the averages of days 10 to 69 are 7 to 66, each three less than its day.
+        let values = counting(0, 70);
+        let (low, high) = normal(&values, date(2026, 3, 12)).unwrap();
+        let sd = (3599.0_f64 / 12.0).sqrt();
+        assert!((low - (36.5 - sd / 2.0)).abs() < 1e-9, "{low}");
+        assert!((high - (36.5 + sd / 2.0)).abs() < 1e-9, "{high}");
+        // With 29 averages before it, a day has no range.
+        let values = counting(0, 34);
+        assert_eq!(normal(&values, date(2026, 2, 1)), None);
+        assert!(normal(&values, date(2026, 2, 2)).is_some());
+    }
 }
