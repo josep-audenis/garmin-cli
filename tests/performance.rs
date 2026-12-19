@@ -143,8 +143,8 @@ fn efficiency_prefers_grade_adjusted_speed_and_needs_a_heart_rate() {
     let args = ["--csv", "--from", "2026-03-01", "--to", "2026-03-31"];
     assert_eq!(
         efficiency(&garmin, &args),
-        "date,sport,activity_id,activity_name,duration_s,average_hr_bpm,average_speed_m_s,\
-         grade_adjusted_speed_m_s,efficiency_m_per_beat\n\
+        "date,sport,activity_id,activity_name,duration_s,avg_hr_bpm,avg_speed_mps,\
+         grade_adjusted_speed_mps,efficiency_m_per_beat\n\
          2026-03-05,treadmill_running,2,Treadmill,1800.0,140.0,2.8,,1.2\n\
          2026-03-10,trail_running,3,Hills,3600.0,144.0,2.5,3.0,1.25\n"
     );

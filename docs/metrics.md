@@ -148,10 +148,10 @@ One line per activity of the chosen sport that has an average heart rate and a s
 | --- | --- |
 | `date`, `sport`, `activity_id`, `activity_name` | The activity |
 | `duration_s` | Garmin's `duration` |
-| `average_hr_bpm` | Garmin's `averageHR`, in beats per minute |
-| `average_speed_m_s` | Garmin's `averageSpeed`, in meters per second |
-| `grade_adjusted_speed_m_s` | Garmin's `avgGradeAdjustedSpeed`, its average speed adjusted for the gradient. Empty when Garmin sends none or 0, as for treadmill runs and rides |
-| `efficiency_m_per_beat` | `grade_adjusted_speed_m_s`, or `average_speed_m_s` without it, times 60, divided by `average_hr_bpm`: the meters covered per heartbeat |
+| `avg_hr_bpm` | Garmin's `averageHR`, in beats per minute |
+| `avg_speed_mps` | Garmin's `averageSpeed`, in meters per second |
+| `grade_adjusted_speed_mps` | Garmin's `avgGradeAdjustedSpeed`, its average speed adjusted for the gradient. Empty when Garmin sends none or 0, as for treadmill runs and rides |
+| `efficiency_m_per_beat` | `grade_adjusted_speed_mps`, or `avg_speed_mps` without it, times 60, divided by `avg_hr_bpm`: the meters covered per heartbeat |
 
 Higher means more distance for each heartbeat.
 
