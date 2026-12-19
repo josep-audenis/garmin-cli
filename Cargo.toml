@@ -1,6 +1,6 @@
 [package]
 name = "garmincli"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Unofficial command-line tool for your own Garmin Connect data. Not affiliated with Garmin."

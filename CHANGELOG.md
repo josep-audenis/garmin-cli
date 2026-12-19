@@ -2,12 +2,14 @@
 
 Names and units of JSON and CSV fields do not change within a major version. Before 1.0, a change to them is listed here.
 
-## Unreleased
+## 0.4.0
 
-- `garmin training fitness`: fitness, fatigue and form per day from Garmin's training load, after the impulse-response model of Banister et al. Defined, with its sources and limits, in `docs/metrics.md`.
-- `garmin training monotony`: per week, the load, its daily mean and spread, monotony and strain, after Foster (1998). Defined in `docs/metrics.md`.
-- `garmin performance efficiency`: meters per heartbeat for each activity of one sport, from Garmin's grade-adjusted speed when it sends one, after Joe Friel's efficiency factor. Defined in `docs/metrics.md`.
-- `garmin health trends`: overnight HRV and resting heart rate per day, each with its 7-day average and a band from the 60 days before, after Plews et al. Defined in `docs/metrics.md`.
+Four new views of your training and recovery, computed by this tool from data Garmin sends. They also work with `--offline` on what `garmin sync` of 0.3.0 stored. Each is defined in `docs/metrics.md` with its sources and limits. None is a Garmin number or medical advice. No JSON or CSV field of 0.3.0 changed.
+
+- `garmin training fitness`: fitness, fatigue and form per day from Garmin's training load, after the impulse-response model of Banister et al.
+- `garmin training monotony`: per week, the load, its daily mean and spread, monotony and strain, after Foster (1998).
+- `garmin performance efficiency`: meters per heartbeat for each activity of one sport, from Garmin's grade-adjusted speed when it sends one, after Joe Friel's efficiency factor.
+- `garmin health trends`: overnight HRV and resting heart rate per day, each with its 7-day average and a band from the 60 days before, after Plews et al.
 
 ## 0.3.0
 
