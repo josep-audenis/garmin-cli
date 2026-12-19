@@ -188,9 +188,9 @@ struct Efficiency {
     activity_id: Option<i64>,
     activity_name: Option<String>,
     duration_s: Option<f64>,
-    average_hr_bpm: f64,
-    average_speed_m_s: Option<f64>,
-    grade_adjusted_speed_m_s: Option<f64>,
+    avg_hr_bpm: f64,
+    avg_speed_mps: Option<f64>,
+    grade_adjusted_speed_mps: Option<f64>,
     /// The grade-adjusted speed, or the average speed without one, per heartbeat.
     efficiency_m_per_beat: f64,
 }
@@ -212,9 +212,9 @@ fn efficiency(activities: &[Activity]) -> Vec<Efficiency> {
                 activity_id: activity.activity_id,
                 activity_name: activity.activity_name.clone(),
                 duration_s: activity.duration,
-                average_hr_bpm: heart_rate,
-                average_speed_m_s: average,
-                grade_adjusted_speed_m_s: adjusted,
+                avg_hr_bpm: heart_rate,
+                avg_speed_mps: average,
+                grade_adjusted_speed_mps: adjusted,
                 // Metres per second over beats per minute, so 60 seconds a minute.
                 efficiency_m_per_beat: speed * 60.0 / heart_rate,
             })
@@ -226,9 +226,9 @@ const EFFICIENCY: [Column<Efficiency>; 9] = [
     Column::left("DATE", |e| e.date.clone()),
     Column::left("SPORT", |e| e.sport.clone()),
     Column::right("TIME", |e| e.duration_s.map(clock)),
-    Column::right("HR", |e| Some(format!("{:.0}", e.average_hr_bpm))),
-    Column::measure("SPEED", |e| e.average_speed_m_s, Units::speed),
-    Column::measure("ADJUSTED", |e| e.grade_adjusted_speed_m_s, Units::speed),
+    Column::right("HR", |e| Some(format!("{:.0}", e.avg_hr_bpm))),
+    Column::measure("SPEED", |e| e.avg_speed_mps, Units::speed),
+    Column::measure("ADJUSTED", |e| e.grade_adjusted_speed_mps, Units::speed),
     Column::right("M/BEAT", |e| {
         Some(format!("{:.2}", e.efficiency_m_per_beat))
     }),
